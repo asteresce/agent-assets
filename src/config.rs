@@ -14,6 +14,12 @@ use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 use crate::defaults::Defaults;
+use crate::template;
+
+// `defaultFrontmatter` defaults to on: the layer is opt-out, not opt-in.
+fn default_frontmatter() -> bool {
+    true
+}
 
 // ----------------------------------------------------------------- names
 
@@ -134,7 +140,9 @@ fn validate_relpath(raw: &str) -> Result<PathBuf, String> {
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Injections {
-    /// Replaces any frontmatter the source asset carries.
+    /// Overrides the assembled frontmatter per key: the asset's own fields
+    /// and the engine's `name` fill underneath, these values on top. String
+    /// values may carry `{@…}` macros.
     #[serde(default)]
     pub frontmatter: BTreeMap<String, Value>,
     /// Ensures these chunks are present in their target files.
@@ -153,18 +161,34 @@ pub struct JsonChunk {
 // ------------------------------------------------------------- category
 
 /// One top-level config key: where and how a category of assets is emitted.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Category {
     /// Output directory; defaults to `defaults.rootPrefix` + the category.
     pub root: Option<RelPath>,
     pub imports: Vec<Import>,
     pub injections: Injections,
+    /// Whether this category runs on the default frontmatter layer: the
+    /// asset's own fields as the base, `name` filled, required fields
+    /// enforced. `false` opts the whole layer out. The escape hatch for
+    /// plain-`AGENTS.md` targets.
+    pub default_frontmatter: bool,
+}
+
+impl Default for Category {
+    fn default() -> Self {
+        Category {
+            root: None,
+            imports: Vec::new(),
+            injections: Injections::default(),
+            default_frontmatter: true,
+        }
+    }
 }
 
 /// The same fields, as serde sees them. Kept separate so a wrong-shaped value
 /// reports `expected an object` instead of naming a Rust type.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct CategoryRepr {
     #[serde(default)]
     root: Option<RelPath>,
@@ -172,6 +196,8 @@ struct CategoryRepr {
     imports: Vec<Import>,
     #[serde(default)]
     injections: Injections,
+    #[serde(default = "default_frontmatter")]
+    default_frontmatter: bool,
 }
 
 impl<'de> Deserialize<'de> for Category {
@@ -198,6 +224,7 @@ impl<'de> Deserialize<'de> for Category {
                     root: repr.root,
                     imports: repr.imports,
                     injections: repr.injections,
+                    default_frontmatter: repr.default_frontmatter,
                 })
             }
         }
@@ -228,6 +255,9 @@ pub struct Import {
     pub rename: Option<Name>,
     pub destination: Option<RelPath>,
     pub injections: Injections,
+    /// Per-import half of the default-frontmatter opt-out; combined with the
+    /// category's by conjunction — `false` at either level opts out.
+    pub default_frontmatter: bool,
 }
 
 impl Import {
@@ -250,7 +280,7 @@ impl Import {
 /// reason `CategoryRepr` is: a derived `deny_unknown_fields` beats a
 /// hand-rolled key loop, and the messages stay serde's.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ImportRepr {
     name: Name,
     #[serde(default)]
@@ -259,6 +289,8 @@ struct ImportRepr {
     destination: Option<RelPath>,
     #[serde(default)]
     injections: Injections,
+    #[serde(default = "default_frontmatter")]
+    default_frontmatter: bool,
 }
 
 impl<'de> Deserialize<'de> for Import {
@@ -285,6 +317,7 @@ impl<'de> Deserialize<'de> for Import {
                     rename: None,
                     destination: None,
                     injections: Injections::default(),
+                    default_frontmatter: true,
                 })
             }
 
@@ -299,6 +332,7 @@ impl<'de> Deserialize<'de> for Import {
                     rename: repr.rename,
                     destination: repr.destination,
                     injections: repr.injections,
+                    default_frontmatter: repr.default_frontmatter,
                 })
             }
         }
@@ -342,7 +376,7 @@ pub fn parse(input: &str) -> Result<Config, String> {
     }
     let mut de = serde_json::Deserializer::from_str(input);
     let result: Result<Config, _> = serde_path_to_error::deserialize(&mut de);
-    result.map_err(|e| {
+    let config = result.map_err(|e| {
         let path = e.path().to_string();
         let inner = e.into_inner();
         if path.is_empty() || path == "." {
@@ -350,7 +384,63 @@ pub fn parse(input: &str) -> Result<Config, String> {
         } else {
             format!("{path}: {inner}")
         }
-    })
+    })?;
+    check_macros(&config)?;
+    Ok(config)
+}
+
+/// Every `{@…}` macro in a frontmatter value parses before the config is
+/// usable: an unknown generator or an unterminated brace is a load error,
+/// named with the JSON path it sits at.
+fn check_macros(config: &Config) -> Result<(), String> {
+    let mut errors = Vec::new();
+    for (category_name, category) in &config.0 {
+        let prefix = category_name.to_string();
+        walk_macros(
+            &format!("{prefix}.injections.frontmatter"),
+            &category.injections.frontmatter,
+            &mut errors,
+        );
+        for (index, import) in category.imports.iter().enumerate() {
+            walk_macros(
+                &format!("{prefix}.imports[{index}].injections.frontmatter"),
+                &import.injections.frontmatter,
+                &mut errors,
+            );
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+fn walk_macros(path: &str, map: &BTreeMap<String, Value>, errors: &mut Vec<String>) {
+    for (key, value) in map {
+        walk_macro_value(&format!("{path}.{key}"), value, errors);
+    }
+}
+
+fn walk_macro_value(path: &str, value: &Value, errors: &mut Vec<String>) {
+    match value {
+        Value::String(raw) => {
+            if let Err(e) = template::parse(raw) {
+                errors.push(format!("{path}: {e}"));
+            }
+        }
+        Value::Object(map) => {
+            for (key, nested) in map {
+                walk_macro_value(&format!("{path}.{key}"), nested, errors);
+            }
+        }
+        Value::Array(items) => {
+            for (index, nested) in items.iter().enumerate() {
+                walk_macro_value(&format!("{path}[{index}]"), nested, errors);
+            }
+        }
+        _ => {}
+    }
 }
 
 // ----------------------------------------------------------------- tests
@@ -461,6 +551,48 @@ mod tests {
             message.starts_with("rules.injections.frontmatter"),
             "{message}"
         );
+    }
+
+    #[test]
+    fn an_unterminated_macro_is_a_load_error_naming_its_path() {
+        let message =
+            err(r#"{"rules": {"injections": {"frontmatter": {"title": "about {@name"}}}}"#);
+        assert!(
+            message.starts_with("rules.injections.frontmatter.title"),
+            "{message}"
+        );
+        assert!(message.contains("unterminated macro"), "{message}");
+    }
+
+    #[test]
+    fn an_unknown_macro_generator_is_a_load_error() {
+        let message = err(
+            r#"{"rules": {"imports": [{"name": "a", "injections": {"frontmatter": {"t": "{@when}"}}}]}}"#,
+        );
+        assert!(
+            message.starts_with("rules.imports[0].injections.frontmatter.t"),
+            "{message}"
+        );
+        assert!(message.contains("unknown macro generator"), "{message}");
+    }
+
+    #[test]
+    fn a_valid_macro_passes_the_load() {
+        let cfg = ok(r#"{"rules": {"injections": {"frontmatter": {"t": "{@category}/{@name}"}}}}"#);
+        assert_eq!(
+            cfg.get("rules").unwrap().injections.frontmatter["t"],
+            Value::String("{@category}/{@name}".into())
+        );
+    }
+
+    #[test]
+    fn default_frontmatter_is_on_unless_said_otherwise() {
+        let cfg = ok(r#"{"rules": {}}"#);
+        assert!(cfg.get("rules").unwrap().default_frontmatter);
+        let cfg = ok(r#"{"rules": {"defaultFrontmatter": false}}"#);
+        assert!(!cfg.get("rules").unwrap().default_frontmatter);
+        let cfg = ok(r#"{"rules": {"imports": [{"name": "a", "defaultFrontmatter": false}]}}"#);
+        assert!(!cfg.get("rules").unwrap().imports[0].default_frontmatter);
     }
 
     #[test]

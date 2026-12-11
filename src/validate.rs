@@ -5,24 +5,30 @@
 //! run. Two separate questions, deliberately kept apart:
 //!
 //! - [`config_problems`] — will a run be well-defined? Every command that
-//!   touches the project refuses on these first.
+//!   touches the project refuses on these first. It includes the two
+//!   frontmatter refusals that make an import work with nothing but its
+//!   `import` key — an entry block that does not parse, and a required
+//!   field with no value in the rendered file — both naming the asset,
+//!   because the render itself would be ill-defined.
 //! - [`registry_problems`] — does the registry match the declaration its
-//!   `spec.json` makes, and does each asset follow its category's section
-//!   schema? Reported, never a block: a malformed registry is a quality
-//!   problem in the source, not in this project's config.
+//!   `spec.json` makes: shape, `##` sections, required source frontmatter
+//!   and the `dirs` layout? Reported, never a block: a malformed registry
+//!   is a quality problem in the source, not in this project's config.
 
 use std::path::Path;
 
 use crate::config::Config;
+use crate::conform;
 use crate::defaults::Defaults;
 use crate::plan;
 use crate::registry::{AssetKind, Registry};
-use crate::sections;
 
 /// Everything that would make a run undefined: imports that do not resolve,
 /// two imports fighting over a path, injections aimed at a file an asset
-/// owns, and injection targets that cannot be read or parsed. Empty when the
-/// config is sound.
+/// owns, injection targets that cannot be read or parsed, an entry file
+/// whose frontmatter block does not parse, and a rendered entry file
+/// missing a required frontmatter field. Both frontmatter refusals name the
+/// asset. Empty when the config is sound.
 pub fn config_problems(
     config: &Config,
     registry: &Registry,
@@ -42,8 +48,10 @@ pub fn config_problems(
 
 /// Everything in the registry that departs from its own `spec.json`: an
 /// undeclared category, a shape the category does not declare, an asset
-/// without its entry file, or `##` sections that depart from the schema.
-/// Empty when the registry conforms.
+/// without its entry file, `##` sections that depart from the schema, a
+/// required frontmatter field the source never carried, a file outside the
+/// declared `dirs`, an undeclared directory, or a missing `required`
+/// directory. Empty when the registry conforms.
 pub fn registry_problems(registry: &Registry) -> Vec<String> {
     let found = match registry.inventory() {
         Ok(found) => found,
@@ -101,19 +109,17 @@ pub fn registry_problems(registry: &Registry) -> Vec<String> {
             }
         };
         match registry.load(&entry.category, &name) {
-            Ok(asset) => {
-                let text = String::from_utf8_lossy(asset.entry_bytes());
-                for problem in sections::problems(&text, &decl.headings) {
-                    problems.push(format!("{}/{}: {problem}", entry.category, name));
-                }
-            }
+            Ok(asset) => problems.extend(conform::problems(&entry.category, &name, &asset, decl)),
             Err(e) => problems.push(e),
         }
     }
     problems
 }
 
-/// Both questions, config first, for `agent-assets validate`.
+/// Both questions, config first, for `agent-assets validate`. A problem the
+/// two halves phrase identically — a missing required frontmatter field is
+/// reported by the enforcement that gates a run and by the registry
+/// firewall alike — is printed once.
 pub fn validate(
     config: &Config,
     registry: &Registry,
@@ -122,6 +128,8 @@ pub fn validate(
 ) -> Vec<String> {
     let mut problems = config_problems(config, registry, defaults, project_root);
     problems.extend(registry_problems(registry));
+    let mut seen = std::collections::BTreeSet::new();
+    problems.retain(|problem| seen.insert(problem.clone()));
     problems
 }
 
@@ -132,7 +140,7 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
-    const RULE: &str = "## Summary\n\nKeep secrets safe.\n\n## Guidelines\n\n- A.\n";
+    const RULE: &str = "---\ndescription: Keep secrets safe.\n---\n\n## Summary\n\nKeep secrets safe.\n\n## Guidelines\n\n- A.\n";
 
     /// A throwaway registry: one conforming rule, one that is not.
     fn fixture() -> (TempDir, Registry, Defaults) {
@@ -147,7 +155,7 @@ mod tests {
         fs::write(assets.join("rules/security.md"), RULE).unwrap();
         fs::write(
             assets.join("rules/broken.md"),
-            "## Summary\n\nNo guidelines.\n",
+            "---\ndescription: Broken.\n---\n\n## Summary\n\nNo guidelines.\n",
         )
         .unwrap();
 

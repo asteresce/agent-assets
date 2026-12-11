@@ -14,15 +14,36 @@ use tempfile::TempDir;
 // The fixture assets. The fixture registry carries the shipped
 // `assets/spec.json`, so `validate` checks these against the real schemas;
 // `tests/registry.rs` is what conforms the shipped assets themselves.
-pub const SECURITY: &str = "## Summary\n\nKeep secrets safe.\n";
-pub const CODE_STYLE: &str = "## Summary\n\nPrefer clarity.\n";
-pub const SKILL_MD: &str = "## Description\n\nTest first.\n";
+// Every source carries the frontmatter its declaration requires — that is
+// the firewall that makes an import work with nothing but its `import` key.
+pub const SECURITY: &str =
+    "---\ndescription: Keep secrets safe.\n---\n\n## Summary\n\nKeep secrets safe.\n";
+pub const CODE_STYLE: &str =
+    "---\ndescription: Prefer clarity.\n---\n\n## Summary\n\nPrefer clarity.\n";
+pub const SKILL_MD: &str = "---\ndescription: Test first.\n---\n\n## Description\n\nTest first.\n";
 pub const CHECKLIST: &str = "- red\n- green\n- refactor\n";
-pub const BUILD: &str = "## Role\n\nBuilder.\n";
+pub const BUILD: &str = "---\ndescription: Builder.\n---\n\n## Role\n\nBuilder.\n";
 
-// The rendered form of SECURITY/CODE_STYLE under the base config.
-pub const RULES_FM: &str = "---\nowner: default\nteam: platform\n---\n\n";
-pub const STYLE_FM: &str = "---\nowner: import-team\nteam: platform\n---\n\n";
+// The bodies, frontmatter aside: what is left after the source block.
+pub const SECURITY_BODY: &str = "## Summary\n\nKeep secrets safe.\n";
+pub const CODE_STYLE_BODY: &str = "## Summary\n\nPrefer clarity.\n";
+pub const SKILL_BODY: &str = "## Description\n\nTest first.\n";
+pub const BUILD_BODY: &str = "## Role\n\nBuilder.\n";
+
+// The rendered forms under the base config: the source's own `description`
+// with the category and import injections on top (rules), and the source
+// fields with the engine's `name` fill (skills and agents).
+pub const RULES_FM: &str =
+    "---\ndescription: Keep secrets safe.\nowner: default\nteam: platform\n---\n\n";
+pub const STYLE_FM: &str =
+    "---\ndescription: Prefer clarity.\nowner: import-team\nteam: platform\n---\n\n";
+pub const SKILL_FM: &str = "---\ndescription: Test first.\nname: tdd\n---\n\n";
+pub const BUILD_FM: &str = "---\ndescription: Builder.\nname: build\n---\n\n";
+
+/// A rules source: the required `description` frontmatter over `body`.
+pub fn rule_source(body: &str) -> String {
+    format!("---\ndescription: Keep secrets safe.\n---\n\n{body}")
+}
 
 /// A throwaway registry and project tree.
 pub struct World {
@@ -91,14 +112,14 @@ impl World {
     }
 
     /// The fixture most tests start from: one rule, one renamed rule under a
-    /// subdirectory, one directory asset with an artifact, one agent, and a
-    /// JSON injection.
+    /// subdirectory, one directory asset with an artifact under its declared
+    /// `references` directory, one agent, and a JSON injection.
     pub fn fixture() -> World {
         let world = World::new();
         world.write_asset("rules/security.md", SECURITY);
         world.write_asset("rules/code-style.md", CODE_STYLE);
         world.write_asset("skills/tdd/SKILL.md", SKILL_MD);
-        world.write_asset("skills/tdd/checklist.md", CHECKLIST);
+        world.write_asset("skills/tdd/references/checklist.md", CHECKLIST);
         world.write_asset("agents/build.md", BUILD);
         world.write_config(&base_config());
         world

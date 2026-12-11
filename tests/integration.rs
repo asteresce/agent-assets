@@ -9,7 +9,7 @@ mod common;
 
 use assert_cmd::cargo::CommandCargoExt;
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// What a first `sync` writes for the fixture.
 const FIRST_SYNC: &str = "\
@@ -18,7 +18,7 @@ WRITE .opencode/agents/build.md
 WRITE .opencode/rules/security.md
 WRITE .opencode/rules/base/style.md
 WRITE .opencode/skills/tdd/SKILL.md
-WRITE .opencode/skills/tdd/checklist.md
+WRITE .opencode/skills/tdd/references/checklist.md
 ";
 
 /// What `check` reports before anything has been synced.
@@ -27,7 +27,7 @@ MISSING .opencode/agents/build.md (from agents/build)
 MISSING .opencode/rules/security.md (from rules/security)
 MISSING .opencode/rules/base/style.md (from rules/code-style)
 MISSING .opencode/skills/tdd/SKILL.md (from skills/tdd)
-MISSING .opencode/skills/tdd/checklist.md (from skills/tdd)
+MISSING .opencode/skills/tdd/references/checklist.md (from skills/tdd)
 INJECT opencode.json
 ";
 
@@ -39,18 +39,24 @@ fn first_sync_writes_every_file() {
     world.sync().ok().stdout_is(FIRST_SYNC);
     assert_eq!(
         world.read_project(".opencode/rules/security.md"),
-        format!("{RULES_FM}{SECURITY}")
+        format!("{RULES_FM}{SECURITY_BODY}")
     );
     assert_eq!(
         world.read_project(".opencode/rules/base/style.md"),
-        format!("{STYLE_FM}{CODE_STYLE}")
+        format!("{STYLE_FM}{CODE_STYLE_BODY}")
     );
-    assert_eq!(world.read_project(&skill("tdd")), SKILL_MD);
     assert_eq!(
-        world.read_project(".opencode/skills/tdd/checklist.md"),
+        world.read_project(&skill("tdd")),
+        format!("{SKILL_FM}{SKILL_BODY}")
+    );
+    assert_eq!(
+        world.read_project(".opencode/skills/tdd/references/checklist.md"),
         CHECKLIST
     );
-    assert_eq!(world.read_project(".opencode/agents/build.md"), BUILD);
+    assert_eq!(
+        world.read_project(".opencode/agents/build.md"),
+        format!("{BUILD_FM}{BUILD_BODY}")
+    );
 }
 
 #[test]
@@ -90,7 +96,10 @@ fn resync_is_idempotent_and_silent() {
 fn a_changed_source_is_an_update() {
     let world = World::fixture();
     world.sync().ok();
-    world.write_asset("rules/security.md", "## Summary\n\nNew text.\n");
+    world.write_asset(
+        "rules/security.md",
+        &rule_source("## Summary\n\nNew text.\n"),
+    );
     world
         .sync()
         .ok()
@@ -132,7 +141,7 @@ fn force_overwrites_a_conflict() {
         .stdout_is("UPDATE .opencode/rules/security.md\n");
     assert_eq!(
         world.read_project(".opencode/rules/security.md"),
-        format!("{RULES_FM}{SECURITY}")
+        format!("{RULES_FM}{SECURITY_BODY}")
     );
 }
 
@@ -185,13 +194,13 @@ fn a_dropped_import_is_deleted_as_an_orphan() {
 fn a_removed_artifact_inside_a_skill_is_deleted() {
     let world = World::fixture();
     world.sync().ok();
-    world.remove_asset("skills/tdd/checklist.md");
+    world.remove_asset("skills/tdd/references/checklist.md");
 
     world
         .sync()
         .ok()
-        .stdout_is("REMOVE .opencode/skills/tdd/checklist.md\n");
-    assert!(!world.exists(".opencode/skills/tdd/checklist.md"));
+        .stdout_is("REMOVE .opencode/skills/tdd/references/checklist.md\n");
+    assert!(!world.exists(".opencode/skills/tdd/references/checklist.md"));
     assert!(world.exists(&skill("tdd")));
 }
 
@@ -253,7 +262,10 @@ fn a_missing_manifest_treats_drift_as_a_conflict() {
     let world = World::fixture();
     world.sync().ok();
     world.remove_project("agent-assets.lock");
-    world.write_asset("rules/security.md", "## Summary\n\nChanged.\n");
+    world.write_asset(
+        "rules/security.md",
+        &rule_source("## Summary\n\nChanged.\n"),
+    );
 
     world
         .sync()
@@ -261,7 +273,7 @@ fn a_missing_manifest_treats_drift_as_a_conflict() {
         .stdout_is("CONFLICT .opencode/rules/security.md (from rules/security)\n");
     assert_eq!(
         world.read_project(".opencode/rules/security.md"),
-        format!("{RULES_FM}{SECURITY}")
+        format!("{RULES_FM}{SECURITY_BODY}")
     );
 }
 
@@ -286,7 +298,7 @@ fn category_frontmatter_is_applied() {
     world.sync().ok();
     assert_eq!(
         world.read_project(".opencode/rules/security.md"),
-        format!("{RULES_FM}{SECURITY}")
+        format!("{RULES_FM}{SECURITY_BODY}")
     );
 }
 
@@ -296,29 +308,142 @@ fn per_import_frontmatter_overrides_the_category() {
     world.sync().ok();
     assert_eq!(
         world.read_project(".opencode/rules/base/style.md"),
-        format!("{STYLE_FM}{CODE_STYLE}")
+        format!("{STYLE_FM}{CODE_STYLE_BODY}")
     );
 }
 
 #[test]
-fn frontmatter_replaces_whatever_the_source_carried() {
+fn source_frontmatter_is_the_base_layer_and_injections_override_per_key() {
     let world = World::fixture();
     world.write_asset(
         "rules/security.md",
-        &format!("---\nsource: kept\n---\n\n{SECURITY}"),
+        "---\ndescription: Keep secrets safe.\nsource: kept\n---\n\n## Summary\n\nKeep secrets safe.\n",
     );
     world.sync().ok();
-    let text = world.read_project(".opencode/rules/security.md");
-    assert_eq!(text, format!("{RULES_FM}{SECURITY}"));
-    assert!(!text.contains("source: kept"));
+    // The asset's own `source` field survives; the injections join it and
+    // win wherever a key collides.
+    assert_eq!(
+        world.read_project(".opencode/rules/security.md"),
+        "---\ndescription: Keep secrets safe.\nowner: default\nsource: kept\nteam: platform\n---\n\n## Summary\n\nKeep secrets safe.\n"
+    );
 }
 
 #[test]
-fn no_frontmatter_block_is_emitted_when_none_is_configured() {
+fn default_frontmatter_false_opts_the_whole_layer_out() {
     let world = World::fixture();
+    let mut config = base_config();
+    config["skills"]["defaultFrontmatter"] = json!(false);
+    config["agents"]["defaultFrontmatter"] = json!(false);
+    world.write_config(&config);
     world.sync().ok();
-    assert_eq!(world.read_project(&skill("tdd")), SKILL_MD);
-    assert_eq!(world.read_project(".opencode/agents/build.md"), BUILD);
+    // No source fields carried, no `name` fill, no block at all: the
+    // escape hatch for plain targets.
+    assert_eq!(world.read_project(&skill("tdd")), SKILL_BODY);
+    assert_eq!(world.read_project(".opencode/agents/build.md"), BUILD_BODY);
+}
+
+#[test]
+fn default_frontmatter_false_per_import_only_takes_that_import_out() {
+    let world = World::fixture();
+    let mut config = base_config();
+    config["skills"]["imports"] = json!([{"name": "tdd", "defaultFrontmatter": false}]);
+    world.write_config(&config);
+    world.sync().ok();
+    assert_eq!(world.read_project(&skill("tdd")), SKILL_BODY);
+    // The category's other defaults are untouched — but `skills` imports
+    // only `tdd`, so the agent keeps its layer.
+    assert_eq!(
+        world.read_project(".opencode/agents/build.md"),
+        format!("{BUILD_FM}{BUILD_BODY}")
+    );
+}
+
+/// The opt-out kills enforcement too: a source without the required field
+/// still emits when the layer is off.
+#[test]
+fn default_frontmatter_false_also_kills_enforcement() {
+    let world = World::fixture();
+    world.write_asset("rules/security.md", "## Summary\n\nNo frontmatter.\n");
+    let mut config = base_config();
+    config["rules"]["defaultFrontmatter"] = json!(false);
+    world.write_config(&config);
+    world.sync().ok();
+    // The consumer's injections still apply — only the layer is off.
+    assert_eq!(
+        world.read_project(".opencode/rules/security.md"),
+        "---\nowner: default\nteam: platform\n---\n\n## Summary\n\nNo frontmatter.\n"
+    );
+}
+
+/// The guarantee the declaration exists for: an import needs nothing but
+/// its `import` key, and the entry file still comes out complete.
+#[test]
+fn an_import_with_only_its_import_key_emits_complete_frontmatter() {
+    let world = World::fixture();
+    world.write_config(&json!({
+        "rules": {"root": "./r", "imports": ["security"]},
+        "skills": {"root": "./s", "imports": ["tdd"]},
+        "agents": {"root": "./a", "imports": ["build"]}
+    }));
+    world.sync().ok();
+    assert_eq!(
+        world.read_project("r/security.md"),
+        "---\ndescription: Keep secrets safe.\n---\n\n## Summary\n\nKeep secrets safe.\n"
+    );
+    assert_eq!(
+        world.read_project("s/tdd/SKILL.md"),
+        format!("{SKILL_FM}{SKILL_BODY}")
+    );
+    assert_eq!(
+        world.read_project("a/build.md"),
+        format!("{BUILD_FM}{BUILD_BODY}")
+    );
+}
+
+/// A source that was added without its frontmatter is an asset problem:
+/// it names the asset and gates the run before anything is written.
+#[test]
+fn a_source_missing_required_frontmatter_gates_the_run_naming_the_asset() {
+    let world = World::fixture();
+    world.write_asset("rules/security.md", "## Summary\n\nNo frontmatter.\n");
+
+    let run = world.sync();
+    run.fails();
+    assert!(
+        run.stderr
+            .contains("rules/security: missing required frontmatter field 'description'"),
+        "{}",
+        run.stderr
+    );
+    assert!(!world.exists(".opencode/rules/security.md"));
+
+    let validated = world.run(&["validate"]);
+    validated.fails();
+    assert!(
+        validated
+            .stdout
+            .contains("rules/security: missing required frontmatter field 'description'"),
+        "{}",
+        validated.stdout
+    );
+}
+
+/// Macro values are expanded against the import's identity facts, and the
+/// expansion is a function of those facts alone.
+#[test]
+fn frontmatter_macros_expand_to_the_imports_identity() {
+    let world = World::fixture();
+    let mut config = base_config();
+    config["rules"]["injections"]["frontmatter"] =
+        json!({"title": "{@category}/{@name} <{@filename}>", "note": r"literal \{@name}"});
+    world.write_config(&config);
+    world.sync().ok();
+    let text = world.read_project(".opencode/rules/security.md");
+    assert!(
+        text.contains("title: rules/security <security.md>"),
+        "{text:?}"
+    );
+    assert!(text.contains("note: literal {@name}"), "{text:?}");
 }
 
 #[test]
@@ -330,10 +455,10 @@ fn only_an_entry_file_gets_frontmatter() {
     world.sync().ok();
     assert_eq!(
         world.read_project(&skill("tdd")),
-        "---\nscope: skills\n---\n\n".to_string() + SKILL_MD
+        "---\ndescription: Test first.\nname: tdd\nscope: skills\n---\n\n".to_string() + SKILL_BODY
     );
     assert_eq!(
-        world.read_project(".opencode/skills/tdd/checklist.md"),
+        world.read_project(".opencode/skills/tdd/references/checklist.md"),
         CHECKLIST
     );
 }
@@ -350,6 +475,55 @@ fn frontmatter_values_are_quoted_when_they_need_it() {
         text.starts_with("---\ndescription: 'a: b'\n---\n"),
         "{text:?}"
     );
+}
+
+/// The standard's own shape — Agent Skills `metadata` is a nested mapping —
+/// conforms, renders in the emitter's block style, and the emitted bytes
+/// round-trip through a clean `check`.
+#[test]
+fn nested_frontmatter_conforms_renders_and_round_trips() {
+    let world = World::new();
+    world.write_asset(
+        "skills/tdd/SKILL.md",
+        "---\ndescription: Test first.\nmetadata:\n  license: MIT\n  tags:\n    - testing\n    - tdd\n---\n\n## Description\n\nTest first.\n\n## When to Use\n\nWhen testing.\n\n## Instructions\n\n1. Do it.\n\n## Gotchas\n\n- Skip none.\n",
+    );
+    world.write_config(&json!({"skills": {"root": "./.opencode/skills", "imports": ["tdd"]}}));
+
+    // The nested block parses and the asset conforms: validate is silent.
+    world.run(&["validate"]).ok().stdout_is("");
+
+    // The assembled block carries the nested values, sorted by key and in
+    // block style, over the stripped source body.
+    world.sync().ok();
+    assert_eq!(
+        world.read_project(".opencode/skills/tdd/SKILL.md"),
+        "---\ndescription: Test first.\nmetadata:\n  license: MIT\n  tags:\n    - testing\n    - tdd\nname: tdd\n---\n\n## Description\n\nTest first.\n\n## When to Use\n\nWhen testing.\n\n## Instructions\n\n1. Do it.\n\n## Gotchas\n\n- Skip none.\n"
+    );
+
+    // And those bytes are stable: the tree checks clean against the
+    // manifest the sync left behind.
+    world.check().ok().stdout_is("");
+}
+
+/// A source block that does not parse is an asset problem that gates the
+/// run naming the asset — the render would be ill-defined without it.
+#[test]
+fn an_unparseable_source_block_gates_the_run_naming_the_asset() {
+    let world = World::fixture();
+    world.write_asset(
+        "rules/security.md",
+        "---\ndescription: 'unterminated\n---\n\n## Summary\n\nNo guidelines.\n",
+    );
+
+    let run = world.sync();
+    run.fails();
+    assert!(
+        run.stderr
+            .contains("rules/security: invalid frontmatter at line 1"),
+        "{}",
+        run.stderr
+    );
+    assert!(!world.exists(".opencode/rules/security.md"));
 }
 
 // ======================================================== json injections
@@ -477,7 +651,10 @@ fn check_is_quiet_and_zero_when_clean() {
 fn check_reports_drift_after_a_source_change() {
     let world = World::fixture();
     world.sync().ok();
-    world.write_asset("rules/security.md", "## Summary\n\nChanged.\n");
+    world.write_asset(
+        "rules/security.md",
+        &rule_source("## Summary\n\nChanged.\n"),
+    );
     world
         .check()
         .fails()
@@ -538,7 +715,10 @@ fn status_words_are_coloured_when_asked() {
         written.stdout
     );
 
-    world.write_asset("rules/security.md", "## Summary\n\nChanged.\n");
+    world.write_asset(
+        "rules/security.md",
+        &rule_source("## Summary\n\nChanged.\n"),
+    );
     let reported = world.run(&["check", "--color", "always"]);
     reported.fails();
     assert!(
@@ -565,7 +745,10 @@ fn status_words_are_coloured_when_asked() {
 fn status_words_stay_plain_when_asked() {
     let world = World::fixture();
     world.sync().ok();
-    world.write_asset("rules/security.md", "## Summary\n\nChanged.\n");
+    world.write_asset(
+        "rules/security.md",
+        &rule_source("## Summary\n\nChanged.\n"),
+    );
     world
         .run(&["check", "--color", "never"])
         .fails()
@@ -576,7 +759,10 @@ fn status_words_stay_plain_when_asked() {
 fn no_colour_is_honoured_without_an_explicit_flag() {
     let world = World::fixture();
     world.sync().ok();
-    world.write_asset("rules/security.md", "## Summary\n\nChanged.\n");
+    world.write_asset(
+        "rules/security.md",
+        &rule_source("## Summary\n\nChanged.\n"),
+    );
     world
         .run_with(&["check"], "agent-assets.lock", &[("NO_COLOR", "1")])
         .fails()
@@ -592,7 +778,7 @@ fn render_writes_the_tree_and_nothing_else() {
     world.render(&out).ok().stdout_is("");
     assert_eq!(
         std::fs::read_to_string(out.join(".opencode/rules/security.md")).unwrap(),
-        format!("{RULES_FM}{SECURITY}")
+        format!("{RULES_FM}{SECURITY_BODY}")
     );
     assert!(!world.exists(".opencode"));
     assert!(!world.exists("agent-assets.lock"));
@@ -807,7 +993,7 @@ fn the_manifest_records_a_hash_for_every_emitted_file() {
         .unwrap();
     assert_eq!(
         rule["files"][0]["hash"].as_str().unwrap(),
-        agent_assets::manifest::hash_bytes(format!("{RULES_FM}{SECURITY}").as_bytes())
+        agent_assets::manifest::hash_bytes(format!("{RULES_FM}{SECURITY_BODY}").as_bytes())
     );
 }
 
@@ -870,7 +1056,7 @@ fn an_owned_symlink_at_a_file_path_is_replaced_not_followed() {
     assert!(!target.is_symlink());
     assert_eq!(
         std::fs::read_to_string(&target).unwrap(),
-        format!("{RULES_FM}{SECURITY}")
+        format!("{RULES_FM}{SECURITY_BODY}")
     );
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "secret\n");
 }
@@ -919,7 +1105,7 @@ fn check_calls_a_symlink_at_a_file_path_drift_even_when_the_bytes_match() {
     let world = World::fixture();
     world.sync().ok();
     let outside = world.tmp.path().join("outside.md");
-    std::fs::write(&outside, format!("{RULES_FM}{SECURITY}")).unwrap();
+    std::fs::write(&outside, format!("{RULES_FM}{SECURITY_BODY}")).unwrap();
     let target = world.project.join(".opencode/rules/security.md");
     std::fs::remove_file(&target).unwrap();
     std::os::unix::fs::symlink(&outside, &target).unwrap();
@@ -1004,14 +1190,14 @@ fn rendering_the_shipped_registry_is_pinned() {
             "path": ".opencode/agents/code-reviewer.md",
             "files": [{
                 "path": ".opencode/agents/code-reviewer.md",
-                "hash": "sha256:0fddf45e707801e803a3ce9a12a7b10a2316245268a71bd59f4b45725d421920"
+                "hash": "sha256:4d98e534068270be71980fcfab7e13908b277f36d875c9ef4134f99214c5950f"
             }]
         },
         {
             "path": ".opencode/rules/conventional-commits.md",
             "files": [{
                 "path": ".opencode/rules/conventional-commits.md",
-                "hash": "sha256:b26cde4ab6edf18741b527a0bc67e2dc3a28e04c311c2247e51eb94dd71e454a"
+                "hash": "sha256:b46f495d6534d94afa4fe2a8612a1b83d930ca10bd416f587b44c5cf884c105e"
             }]
         },
         {
@@ -1019,10 +1205,10 @@ fn rendering_the_shipped_registry_is_pinned() {
             "files": [
                 {
                     "path": ".opencode/skills/tdd/SKILL.md",
-                    "hash": "sha256:2b32fca3e4edcf17af8f6b6423f7c36b1d5a4193d032c6916d033c4e054348f4"
+                    "hash": "sha256:5ea45ab8815af957b313b521add0add5818a6df4bfc1cbbce855b9deb17b5133"
                 },
                 {
-                    "path": ".opencode/skills/tdd/checklist.md",
+                    "path": ".opencode/skills/tdd/references/checklist.md",
                     "hash": "sha256:b388c3b1eed95d38a7d2720030e24a04761651eb70cb2d4d8866f6bc3e3f0e02"
                 }
             ]
@@ -1156,7 +1342,7 @@ fn show_prints_a_file_asset_verbatim() {
 fn show_prints_a_directory_asset_behind_headers() {
     let world = World::fixture();
     world.run(&["show", "skills/tdd"]).ok().stdout_is(&format!(
-        "==> SKILL.md <==\n{SKILL_MD}\n==> checklist.md <==\n{CHECKLIST}\n"
+        "==> SKILL.md <==\n{SKILL_MD}\n==> references/checklist.md <==\n{CHECKLIST}\n"
     ));
 }
 
@@ -1168,11 +1354,11 @@ fn show_rendered_applies_the_injected_frontmatter() {
     world
         .run(&["show", "--rendered", "rules/security"])
         .ok()
-        .stdout_is(&format!("{RULES_FM}{SECURITY}"));
+        .stdout_is(&format!("{RULES_FM}{SECURITY_BODY}"));
     world
         .run(&["show", "--rendered", "rules/code-style"])
         .ok()
-        .stdout_is(&format!("{STYLE_FM}{CODE_STYLE}"));
+        .stdout_is(&format!("{STYLE_FM}{CODE_STYLE_BODY}"));
 }
 
 /// An asset emitted twice is two answers, not an error: `show --rendered`
@@ -1193,8 +1379,8 @@ fn show_rendered_prints_every_emitted_variant() {
         .run(&["show", "--rendered", "rules/security"])
         .ok()
         .stdout_is(&format!(
-            "==> .opencode/rules/sec-a.md <==\n---\nowner: a\nteam: platform\n---\n\n{SECURITY}\n\
-             ==> .opencode/rules/sec-b.md <==\n---\nowner: b\nteam: platform\n---\n\n{SECURITY}\n"
+            "==> .opencode/rules/sec-a.md <==\n---\ndescription: Keep secrets safe.\nowner: a\nteam: platform\n---\n\n{SECURITY_BODY}\n\
+             ==> .opencode/rules/sec-b.md <==\n---\ndescription: Keep secrets safe.\nowner: b\nteam: platform\n---\n\n{SECURITY_BODY}\n"
         ));
 }
 
@@ -1207,8 +1393,8 @@ fn show_rendered_names_where_each_file_lands() {
         .run(&["show", "--rendered", "skills/tdd"])
         .ok()
         .stdout_is(&format!(
-            "==> .opencode/skills/tdd/SKILL.md <==\n{SKILL_MD}\n\
-             ==> .opencode/skills/tdd/checklist.md <==\n{CHECKLIST}\n"
+            "==> .opencode/skills/tdd/SKILL.md <==\n{SKILL_FM}{SKILL_BODY}\n\
+             ==> .opencode/skills/tdd/references/checklist.md <==\n{CHECKLIST}\n"
         ));
 }
 
@@ -1289,7 +1475,7 @@ CLEAN .opencode/agents/build.md (from agents/build)
 CLEAN .opencode/rules/base/style.md (from rules/code-style)
 CONFLICT .opencode/rules/security.md (from rules/security)
 CLEAN .opencode/skills/tdd/SKILL.md (from skills/tdd)
-CLEAN .opencode/skills/tdd/checklist.md (from skills/tdd)
+CLEAN .opencode/skills/tdd/references/checklist.md (from skills/tdd)
 4 imports · 3 clean · 1 conflict · 0 custom files
 ",
     );
@@ -1307,7 +1493,7 @@ MISSING .opencode/agents/build.md (from agents/build)
 MISSING .opencode/rules/base/style.md (from rules/code-style)
 MISSING .opencode/rules/security.md (from rules/security)
 MISSING .opencode/skills/tdd/SKILL.md (from skills/tdd)
-MISSING .opencode/skills/tdd/checklist.md (from skills/tdd)
+MISSING .opencode/skills/tdd/references/checklist.md (from skills/tdd)
 INJECT opencode.json
 4 imports · 0 clean · 4 missing · 1 injection · 0 custom files
 ",
@@ -1335,25 +1521,27 @@ fn status_counts_custom_files_alongside_ours() {
 
 // ============================================================= validate
 
-/// The fixture assets, given the sections their schema requires. The fixture
-/// itself only needs names to exist; `validate` reads the whole document, so
-/// a test that wants silence has to give them their sections too.
+/// The fixture assets, given everything their schema requires: the frontmatter
+/// the firewall checks, the required sections in order, and (for the skill)
+/// its artifact under a declared directory. The fixture itself only needs
+/// names to exist; `validate` reads the whole document, so a test that wants
+/// silence has to give them all of it.
 fn conform(world: &World) {
     world.write_asset(
         "rules/security.md",
-        "## Summary\n\nKeep secrets safe.\n\n## Guidelines\n\n- A.\n",
+        "---\ndescription: Keep secrets safe.\n---\n\n## Summary\n\nKeep secrets safe.\n\n## Guidelines\n\n- A.\n",
     );
     world.write_asset(
         "rules/code-style.md",
-        "## Summary\n\nPrefer clarity.\n\n## Guidelines\n\n- A.\n",
+        "---\ndescription: Prefer clarity.\n---\n\n## Summary\n\nPrefer clarity.\n\n## Guidelines\n\n- A.\n",
     );
     world.write_asset(
         "skills/tdd/SKILL.md",
-        "## Description\n\nTest first.\n\n## Steps\n\n1. Do it.\n",
+        "---\ndescription: Test first.\n---\n\n## Description\n\nTest first.\n\n## When to Use\n\nWhen testing.\n\n## Instructions\n\n1. Do it.\n\n## Gotchas\n\n- Skip none.\n",
     );
     world.write_asset(
         "agents/build.md",
-        "## Role\n\nBuilder.\n\n## Instructions\n\nBuild.\n",
+        "---\ndescription: Builder.\n---\n\n## Role\n\nBuilder.\n\n## When to Use\n\nWhen building.\n\n## Instructions\n\nBuild.\n",
     );
 }
 
@@ -1409,6 +1597,57 @@ fn validate_reports_an_entry_in_the_wrong_shape() {
         "{}",
         run.stdout
     );
+}
+
+/// A root file named like a declared directory is not that directory:
+/// `validate` reports it — twice over, since it also fails to satisfy a
+/// `required` declaration — while `sync`, for which registry conformance is
+/// no gate, emits it as the file it is and never a directory.
+#[test]
+fn a_root_file_named_like_a_declared_directory_is_reported_and_is_never_a_directory() {
+    let world = World::new();
+    world.write_asset(
+        "skills/tdd/SKILL.md",
+        "---\ndescription: Test first.\n---\n\n## Description\n\nTest first.\n\n## When to Use\n\nWhen testing.\n\n## Instructions\n\n1. Do it.\n\n## Gotchas\n\n- Skip none.\n",
+    );
+    world.write_asset("skills/tdd/references", "not a directory\n");
+    // A stricter registry than the shipped one: `references` must exist.
+    let mut spec: Value = serde_json::from_str(include_str!("../assets/spec.json")).unwrap();
+    spec["skills"]["dirs"] = json!([{ "path": "scripts" }, { "path": "references", "required": true }, { "path": "assets" }]);
+    world.write_asset("spec.json", &spec.to_string());
+    world.write_config(&json!({"skills": {"root": "./.opencode/skills", "imports": ["tdd"]}}));
+
+    let validated = world.run(&["validate"]);
+    validated.fails();
+    assert!(
+        validated
+            .stdout
+            .contains("'references' is not under a declared directory"),
+        "{}",
+        validated.stdout
+    );
+    assert!(
+        validated
+            .stdout
+            .contains("missing required directory 'references'"),
+        "{}",
+        validated.stdout
+    );
+
+    // Conformance is no gate: the asset still syncs, the root file lands
+    // as the file it is, and no `references/` directory is implied by it.
+    world.sync().ok();
+    assert_eq!(
+        world.read_project(".opencode/skills/tdd/references"),
+        "not a directory\n"
+    );
+    assert!(
+        !world
+            .project
+            .join(".opencode/skills/tdd/references")
+            .is_dir()
+    );
+    world.check().ok();
 }
 
 #[test]

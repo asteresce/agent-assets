@@ -7,9 +7,14 @@
 //! * [`config`] — the consumer's JSON document.
 //! * [`registry`] — where the shared assets live.
 //! * [`spec`] — the registry's declaration, from its own `spec.json`.
+//! * [`frontmatter`] — an entry file's leading `---` block: stripped for
+//!   reading, parsed for the base layer.
 //! * [`sections`] — the `##` sections of a Markdown asset, read through code
 //!   fences.
-//! * [`render`] and [`yaml_emit`] — one asset plus its injections, as bytes.
+//! * [`conform`] — whether one asset follows its category's declaration.
+//! * [`template`] — the `{@…}` macros a frontmatter value may carry.
+//! * [`render`] and [`yaml_emit`] — one asset plus its assembled frontmatter,
+//!   as bytes.
 //! * [`merge`] — what `injections.json` means.
 //! * [`manifest`] — what a sync owns, and what it last wrote.
 //! * [`plan`] — what the project needs.
@@ -22,8 +27,10 @@ pub mod apply;
 pub mod check;
 pub mod cli;
 pub mod config;
+pub mod conform;
 pub mod defaults;
 pub mod files;
+pub mod frontmatter;
 pub mod manifest;
 pub mod merge;
 pub mod plan;
@@ -32,5 +39,6 @@ pub mod render;
 pub mod report;
 pub mod sections;
 pub mod spec;
+pub mod template;
 pub mod validate;
 pub mod yaml_emit;

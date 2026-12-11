@@ -10,23 +10,35 @@
       { "name": "Examples" },
       { "name": "Rationale" },
       { "name": "References" }
+    ],
+    "frontmatter": [
+      { "name": "description", "required": true }
     ]
   },
   "skills": {
     "kind": "dir",
     "entryFile": "SKILL.md",
+    "dirs": [
+      { "path": "scripts" },
+      { "path": "references" },
+      { "path": "assets" }
+    ],
     "headings": [
       { "name": "Description", "required": true },
-      { "name": "When to Use" },
+      { "name": "When to Use", "required": true },
       { "name": "Prerequisites" },
       { "name": "Inputs" },
-      { "name": "Steps", "required": true },
+      { "name": "Instructions", "required": true },
       { "name": "Output" },
       { "name": "Verification" },
-      { "name": "Pitfalls" },
+      { "name": "Gotchas", "required": true },
       { "name": "Examples" },
       { "name": "Bundled Files" },
       { "name": "References" }
+    ],
+    "frontmatter": [
+      { "name": "name", "required": true },
+      { "name": "description", "required": true }
     ]
   },
   "agents": {
@@ -34,13 +46,17 @@
     "extension": "md",
     "headings": [
       { "name": "Role", "required": true },
-      { "name": "When to Use" },
+      { "name": "When to Use", "required": true },
       { "name": "Inputs" },
       { "name": "Instructions", "required": true },
       { "name": "Constraints" },
       { "name": "Output" },
       { "name": "Examples" },
       { "name": "References" }
+    ],
+    "frontmatter": [
+      { "name": "name", "required": true },
+      { "name": "description", "required": true }
     ]
   }
 }

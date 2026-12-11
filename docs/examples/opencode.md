@@ -66,18 +66,20 @@ load the rules.
   skills/
     tdd/
       SKILL.md
-      checklist.md
+      references/
+        checklist.md
   agents/
     code-reviewer.md
 opencode.json      # merged, not overwritten
 agent-assets.lock  # one row per imported asset, with hashes
 ```
 
-`conventions/commits.md` shows the frontmatter layering — the per-import
-`owner` is joined by the category `team`:
+`conventions/commits.md` shows the frontmatter layering — the asset's own
+`description`, then the per-import `owner` joined by the category `team`:
 
 ```markdown
 ---
+description: Commit messages follow the Conventional Commits specification, for every commit the agent creates.
 owner: platform
 team: platform
 ---
@@ -88,9 +90,11 @@ Commit messages follow the Conventional Commits specification.
 ...
 ```
 
-`tdd/checklist.md` is a skill artifact: copied verbatim, no frontmatter. Only
-`tdd/SKILL.md`, the entry file, receives it. `opencode.json` is merged, so
-existing keys survive:
+`tdd/references/checklist.md` is a skill artifact: copied verbatim, no
+frontmatter. Only `tdd/SKILL.md`, the entry file, receives it — its
+`description` comes from the asset itself and its `name` is filled from the
+emitted directory, so the import needed nothing but its name.
+`opencode.json` is merged, so existing keys survive:
 
 ```json
 {

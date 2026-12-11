@@ -11,7 +11,7 @@
 //!     "path": ".opencode/skills/tdd",
 //!     "files": [
 //!       { "path": ".opencode/skills/tdd/SKILL.md", "hash": "sha256:…" },
-//!       { "path": ".opencode/skills/tdd/checklist.md", "hash": "sha256:…" }
+//!       { "path": ".opencode/skills/tdd/references/checklist.md", "hash": "sha256:…" }
 //!     ]
 //!   }
 //! ]
@@ -158,8 +158,8 @@ mod tests {
             asset(
                 ".opencode/skills/tdd",
                 vec![
-                    entry(".opencode/skills/tdd/checklist.md", "sha256:bb"),
                     entry(".opencode/skills/tdd/SKILL.md", "sha256:aa"),
+                    entry(".opencode/skills/tdd/references/checklist.md", "sha256:bb"),
                 ],
             ),
             asset(
@@ -293,7 +293,7 @@ mod tests {
             files,
             vec![
                 PathBuf::from(".opencode/skills/tdd/SKILL.md"),
-                PathBuf::from(".opencode/skills/tdd/checklist.md"),
+                PathBuf::from(".opencode/skills/tdd/references/checklist.md"),
             ]
         );
     }

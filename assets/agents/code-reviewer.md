@@ -1,3 +1,7 @@
+---
+description: Sceptical reviewer of a proposed change — the last pair of eyes before code lands. Use before a non-trivial change merges.
+---
+
 ## Role
 
 Sceptical reviewer of a proposed change: the last pair of eyes before code

@@ -1,3 +1,7 @@
+---
+description: Commit messages follow the Conventional Commits specification, for every commit the agent creates.
+---
+
 ## Summary
 
 Commit messages follow the Conventional Commits specification.

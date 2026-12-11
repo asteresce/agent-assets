@@ -145,9 +145,12 @@ fn open_project(args: &Cli, defaults: &Defaults) -> Result<Project, String> {
 ///
 /// A config that cannot produce a well-defined run — an import that does not
 /// resolve, two imports fighting over a path, an injection aimed at a file an
-/// asset owns — is refused here with every reason at once, before anything is
-/// written. Registry problems are not a gate: `validate` reports those, and a
-/// malformed asset still syncs.
+/// asset owns, an entry file whose frontmatter block does not parse, or one
+/// missing a required frontmatter field — is refused here with every reason
+/// at once, before anything is written. The two frontmatter refusals name the
+/// asset, because the render itself would be ill-defined. The registry's
+/// other findings — shape, `##` sections, the `dirs` layout — are not a
+/// gate: `validate` reports those, and a malformed asset still syncs.
 fn open_valid_project(
     args: &Cli,
     defaults: &Defaults,

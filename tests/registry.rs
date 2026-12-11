@@ -1,17 +1,21 @@
 //! Registry conformance: the shipped assets follow the declaration in
 //! `assets/spec.json`.
 //!
-//! The linter itself lives in [`agent_assets::sections`]; this file is its
+//! The firewall itself lives in [`agent_assets::conform`]; this file is its
 //! executable specification plus the repo-side checks around it — the
 //! "adding an asset" rules in `AGENTS.md`. A consumer's `check` deliberately
-//! does not validate headings; that is the registry's job.
+//! does not validate headings, frontmatter or layout; that is the registry's
+//! job.
 //!
 //! The declaration gives each category its shape — `kind`, plus `extension`
-//! for a file category or `entryFile` for a directory one — and its section
-//! schema: an ordered list of `{name, required}` entries. An asset conforms
-//! when its `##` sections are a subsequence of that list, in that order,
-//! with every required entry present. Fenced code blocks are opaque, so an
-//! example may contain headings of its own.
+//! for a file category or `entryFile` for a directory one — its section
+//! schema: an ordered list of `{name, required}` entries; the `dirs` a
+//! directory asset's files may live under; and the frontmatter an emitted
+//! entry file carries. An asset conforms when its `##` sections are a
+//! subsequence of the schema, in that order, with every required entry
+//! present; its source carries every required frontmatter field the engine
+//! does not fill itself; and its files sit under the declared `dirs`. Fenced
+//! code blocks are opaque, so an example may contain headings of its own.
 
 use std::path::{Path, PathBuf};
 
@@ -49,8 +53,9 @@ fn is_catalog_index(name: &str) -> bool {
 }
 
 /// Every importable asset of a category, as the entry file whose sections
-/// are the schema's business. Catalog indexes are not assets, and artifacts
-/// inside a directory asset are free-form.
+/// and frontmatter are the schema's business. Catalog indexes are not
+/// assets; artifacts inside a directory asset are checked against the
+/// category's `dirs`, not against the section schema.
 fn assets(spec: &AssetSpec, category: &str) -> Vec<PathBuf> {
     let root = Path::new(REPO).join("assets").join(category);
     let mut out = Vec::new();
@@ -195,6 +200,45 @@ fn every_shipped_asset_matches_the_section_schema() {
     }
 }
 
+/// The whole firewall on the shipped assets: sections, the required source
+/// frontmatter and the `dirs` whitelist, in one pass over the registry.
+#[test]
+fn the_shipped_assets_pass_the_whole_firewall() {
+    let registry = agent_assets::registry::Registry::new(Path::new(REPO).join("assets")).unwrap();
+    let mut problems = Vec::new();
+    for (category, spec) in specs().iter() {
+        for asset in assets(spec, category) {
+            assert!(asset.is_file(), "{category}: {}", asset.display());
+            let name = match spec.kind {
+                AssetKind::Dir => asset
+                    .parent()
+                    .unwrap_or_else(|| panic!("{}", asset.display()))
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+                AssetKind::File => {
+                    let file = asset
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    file.strip_suffix(&format!(".{}", spec.extension.as_deref().unwrap_or("")))
+                        .unwrap_or(&file)
+                        .to_string()
+                }
+            };
+            let loaded = registry
+                .load(category, &name)
+                .unwrap_or_else(|e| panic!("{category}/{name}: {e}"));
+            problems.extend(agent_assets::conform::problems(
+                category, &name, &loaded, spec,
+            ));
+        }
+    }
+    assert_eq!(problems, Vec::<String>::new(), "{problems:?}");
+}
+
 // ------------------------------------------------- the linter's own tests
 
 fn schema(entries: &[(&str, bool)]) -> Vec<Heading> {
@@ -331,9 +375,17 @@ fn an_h1_title_is_rejected() {
 
 #[test]
 fn content_before_the_first_section_is_rejected() {
-    let found = check("---\nname: x\n---\n## Summary\nA\n## Guidelines\nB\n");
+    // Frontmatter is the asset's own data and is checked separately; prose
+    // before the first `##` is still a problem.
+    let found = check("Loose intro.\n## Summary\nA\n## Guidelines\nB\n");
     assert_eq!(found.len(), 1);
     assert!(found[0].contains("before the first"), "{found:?}");
+}
+
+#[test]
+fn the_assets_own_frontmatter_is_not_content() {
+    let found = check("---\ndescription: D.\n---\n## Summary\nA\n## Guidelines\nB\n");
+    assert_eq!(found, Vec::<String>::new());
 }
 
 #[test]

@@ -1,3 +1,7 @@
+---
+description: 'Test-driven development: write a failing test first, then the least code that passes it, then restructure with the suite green. Use when implementing new behaviour or fixing a bug.'
+---
+
 ## Description
 
 Test-driven development: write a failing test first, then the least code that
@@ -20,7 +24,7 @@ Without a fast feedback loop the discipline degrades into guessing.
 The behaviour to produce, stated as something observable from the outside: a
 return value, a side effect, an error. Also the command that runs the tests.
 
-## Steps
+## Instructions
 
 1. **Red.** Write one test for the next piece of behaviour. Run it and watch it
    fail. If it passes, the test is not yet measuring the behaviour — fix the
@@ -42,7 +46,7 @@ later change cannot silently drop it.
 The full suite is green, and the new test fails when the change it covers is
 reverted — that is what proves the test is load-bearing.
 
-## Pitfalls
+## Gotchas
 
 - Writing several failing tests before the first green: the implementation then
   chases a specification instead of a single step.
@@ -62,7 +66,7 @@ check and run the suite.
 
 ## Bundled Files
 
-`checklist.md` — the cycle and its stop conditions on one page.
+`references/checklist.md` — the cycle and its stop conditions on one page.
 
 ## References
 

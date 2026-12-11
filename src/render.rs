@@ -1,52 +1,26 @@
 //! Render an asset to the bytes that belong on disk.
 //!
-//! Sources are provider-neutral: they carry no frontmatter and no framing
-//! that belongs to a particular agent. Whatever frontmatter the project
-//! configures is *replaced* into the entry file, so the rendered output is a
-//! pure function of the source and the injection map.
+//! The entry file's frontmatter is assembled by the planner — the asset's
+//! own fields as the base layer, the engine's defaults and the consumer's
+//! injections on top — and handed over as one map. Rendering is then a pure
+//! function of the source body and that map: the body with any frontmatter
+//! the source carried replaced by the assembled block.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde_json::Value;
 
+use crate::frontmatter;
 use crate::registry::{Asset, DirAsset, FileAsset};
 use crate::yaml_emit;
-
-/// Drop a leading `---` … `---` frontmatter block.
-///
-/// A block with no closing delimiter is not frontmatter and is passed through
-/// unchanged. Blank lines between the block and the body are part of the
-/// separator; everything else is returned byte for byte.
-pub fn strip_frontmatter(text: &str) -> &str {
-    const OPEN: &str = "---\n";
-    let Some(after_open) = text.strip_prefix(OPEN) else {
-        return text;
-    };
-
-    let mut consumed = 0usize;
-    let mut body = None;
-    for line in after_open.split_inclusive('\n') {
-        let trimmed = line.strip_suffix('\n').unwrap_or(line);
-        if trimmed == "---" {
-            body = Some(&after_open[consumed + line.len()..]);
-            break;
-        }
-        consumed += line.len();
-    }
-
-    let Some(body) = body else {
-        return text;
-    };
-    body.trim_start_matches('\n')
-}
 
 /// The source body with any frontmatter replaced by `frontmatter`.
 ///
 /// An empty map emits no block at all: it still removes whatever the source
-/// carried, because frontmatter is the consumer's to decide.
+/// carried, because the assembled map is the whole story.
 pub fn render_markdown(source: &str, frontmatter: &BTreeMap<String, Value>) -> String {
-    let body = strip_frontmatter(source);
+    let body = frontmatter::strip(source);
     if frontmatter.is_empty() {
         return body.to_string();
     }
@@ -117,54 +91,6 @@ mod tests {
         value.as_object().unwrap().clone().into_iter().collect()
     }
 
-    // ---------------------------------------------------- strip_frontmatter
-
-    #[test]
-    fn a_file_without_frontmatter_is_untouched() {
-        assert_eq!(
-            strip_frontmatter("## Summary\n\nBody.\n"),
-            "## Summary\n\nBody.\n"
-        );
-    }
-
-    #[test]
-    fn a_leading_block_is_dropped() {
-        assert_eq!(strip_frontmatter("---\na: 1\n---\n\nbody\n"), "body\n");
-    }
-
-    #[test]
-    fn blank_lines_after_the_block_are_separator() {
-        assert_eq!(strip_frontmatter("---\na: 1\n---\n\n\nbody\n"), "body\n");
-    }
-
-    #[test]
-    fn a_body_that_leads_with_a_blank_line_keeps_it_when_theres_no_block() {
-        assert_eq!(strip_frontmatter("\nbody\n"), "\nbody\n");
-    }
-
-    #[test]
-    fn an_unterminated_block_is_not_frontmatter() {
-        let text = "---\na: 1\nbody\n";
-        assert_eq!(strip_frontmatter(text), text);
-    }
-
-    #[test]
-    fn an_empty_block_strips_to_nothing() {
-        assert_eq!(strip_frontmatter("---\n---\n\n"), "");
-    }
-
-    #[test]
-    fn the_closing_fence_must_stand_alone() {
-        let text = "---\na: 1\n--- extra\nbody\n";
-        assert_eq!(strip_frontmatter(text), text);
-    }
-
-    #[test]
-    fn content_is_byte_preserved() {
-        assert_eq!(strip_frontmatter("a\nb"), "a\nb");
-        assert_eq!(strip_frontmatter("a\nb\n"), "a\nb\n");
-    }
-
     // ------------------------------------------------------ render_markdown
 
     #[test]
@@ -194,7 +120,9 @@ mod tests {
     }
 
     #[test]
-    fn source_frontmatter_is_replaced_not_merged() {
+    fn the_assembled_map_replaces_the_source_block_wholesale() {
+        // Merging is the planner's job; by the time a map gets here it is
+        // the whole story, source fields included.
         let rendered = render_markdown(
             "---\nsource: kept\n---\n\nbody\n",
             &map(json!({"owner": "default"})),
@@ -287,6 +215,7 @@ Keep secrets safe.
                 (PathBuf::from("checklist.md"), b"- plan\n".to_vec()),
                 (PathBuf::from("raw.bin"), vec![0u8, 1, 2, 3]),
             ],
+            dirs: Vec::new(),
         });
 
         match render_asset(&asset, &map(json!({"scope": "skills"}))).unwrap() {

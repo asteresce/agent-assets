@@ -14,11 +14,13 @@ use serde_json::Value;
 use crate::config::Config;
 use crate::defaults::Defaults;
 use crate::files::{self, guard_ancestors};
+use crate::frontmatter;
 use crate::manifest::{self, Manifest, hash_bytes};
 use crate::merge;
 use crate::registry::{AssetKind, Registry};
 use crate::render::{self, Rendered};
 use crate::report::{Origin, Status};
+use crate::template;
 
 // --------------------------------------------------------------- outputs
 
@@ -359,9 +361,76 @@ pub(crate) fn resolve(
                 AssetKind::File => target.as_path().join(format!("{name}.md")),
                 AssetKind::Dir => target.as_path().join(name),
             };
+            let origin_name = import.name.to_string();
 
-            let mut frontmatter = category.injections.frontmatter.clone();
-            frontmatter.extend(import.injections.frontmatter.clone());
+            // The default frontmatter layer: the asset's authored fields as
+            // the base, `name` filled from the emitted name, required fields
+            // enforced. `defaultFrontmatter: false` at either level opts the
+            // whole layer out; the consumer's injections still apply.
+            let default_layer = category.default_frontmatter && import.default_frontmatter;
+            let spec = registry.specs().get(category_name.as_str());
+            let mut frontmatter = BTreeMap::new();
+            if default_layer {
+                let text = match std::str::from_utf8(asset.entry_bytes()) {
+                    Ok(text) => text,
+                    Err(e) => {
+                        errors.push(format!("asset entry is not valid UTF-8: {e}"));
+                        continue;
+                    }
+                };
+                match frontmatter::split(text) {
+                    Ok((authored, _)) => frontmatter = authored,
+                    Err(e) => {
+                        errors.push(format!("{category_name}/{origin_name}: {e}"));
+                        continue;
+                    }
+                }
+                let declares_name = spec.is_some_and(|spec| {
+                    spec.frontmatter
+                        .as_ref()
+                        .is_some_and(|fields| fields.iter().any(|f| f.name == "name"))
+                });
+                if declares_name {
+                    frontmatter.insert("name".to_string(), Value::String(name.to_string()));
+                }
+            }
+
+            let filename = match kind {
+                AssetKind::File => format!("{name}.md"),
+                AssetKind::Dir => spec
+                    .and_then(|spec| spec.entry_file.clone())
+                    .unwrap_or_default(),
+            };
+            let facts = template::Facts {
+                name,
+                filename: &filename,
+                category: category_name.as_str(),
+            };
+            if let Err(e) = merge_frontmatter(&mut frontmatter, &category.injections, &facts) {
+                errors.push(format!("{category_name}/{origin_name}: {e}"));
+                continue;
+            }
+            if let Err(e) = merge_frontmatter(&mut frontmatter, &import.injections, &facts) {
+                errors.push(format!("{category_name}/{origin_name}: {e}"));
+                continue;
+            }
+
+            // A required field with no value means the asset was added
+            // without its frontmatter: an asset problem, named as one. It
+            // gates the run the same way any other reason the render would
+            // be ill-defined does.
+            if default_layer {
+                if let Some(required) = spec.and_then(|spec| spec.frontmatter.as_ref()) {
+                    for field in required.iter().filter(|f| f.required) {
+                        if !frontmatter.contains_key(&field.name) {
+                            errors.push(format!(
+                                "{category_name}/{origin_name}: missing required frontmatter field '{}'",
+                                field.name
+                            ));
+                        }
+                    }
+                }
+            }
 
             let files = match render::render_asset(&asset, &frontmatter) {
                 Ok(Rendered::File(bytes)) => vec![(asset_path.clone(), bytes)],
@@ -393,6 +462,21 @@ pub(crate) fn resolve(
         return Err(errors);
     }
     Ok(resolved)
+}
+
+/// One import's injections over the assembled frontmatter: every value
+/// macro-expanded against the import's facts, then set per key. The
+/// injections are the top layer — they override the asset's own fields and
+/// the engine's fill alike.
+fn merge_frontmatter(
+    frontmatter: &mut BTreeMap<String, Value>,
+    injections: &crate::config::Injections,
+    facts: &template::Facts<'_>,
+) -> Result<(), String> {
+    for (key, value) in &injections.frontmatter {
+        frontmatter.insert(key.clone(), template::expand_value(value, facts)?);
+    }
+    Ok(())
 }
 
 /// Every way two imports would fight over the tree: the same output path,
@@ -797,7 +881,7 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
-    const RULE: &str = "## Summary\n\nKeep secrets safe.\n\n## Guidelines\n\n- A.\n";
+    const RULE: &str = "---\ndescription: Keep secrets safe.\n---\n\n## Summary\n\nKeep secrets safe.\n\n## Guidelines\n\n- A.\n";
 
     /// A throwaway project and registry, with one file asset and one
     /// directory asset available.
@@ -819,7 +903,11 @@ mod tests {
         )
         .unwrap();
         fs::write(assets.join("rules/security.md"), RULE).unwrap();
-        fs::write(assets.join("skills/tdd/SKILL.md"), "## Description\n\nD.\n").unwrap();
+        fs::write(
+            assets.join("skills/tdd/SKILL.md"),
+            "---\ndescription: D.\n---\n\n## Description\n\nD.\n",
+        )
+        .unwrap();
         fs::write(assets.join("skills/tdd/checklist.md"), "- a\n").unwrap();
 
         let project = tmp.path().join("project");
@@ -939,7 +1027,7 @@ mod tests {
 
         fs::write(
             world.registry.root().unwrap().join("rules/security.md"),
-            "## Summary\n\nNew text.\n\n## Guidelines\n\n- A.\n",
+            "---\ndescription: Keep secrets safe.\n---\n\n## Summary\n\nNew text.\n\n## Guidelines\n\n- A.\n",
         )
         .unwrap();
         let second = run(&world, CONFIG, Some(&first.manifest));
@@ -1205,7 +1293,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(world.project.join(".opencode/skills/tdd/SKILL.md")).unwrap(),
-            "## Description\n\nD.\n"
+            "---\ndescription: D.\nname: tdd\n---\n\n## Description\n\nD.\n"
         );
     }
 

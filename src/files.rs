@@ -132,6 +132,22 @@ pub fn walk_files(absolute: &Path, relative: &Path, out: &mut Vec<PathBuf>) -> R
     Ok(())
 }
 
+/// Every real directory under `absolute`, as paths relative to `relative`,
+/// including empty ones — the presence a declaration's `required` directory
+/// is checked against. Symlinks are skipped for the same reason
+/// [`walk_files`] skips them.
+pub fn walk_dirs(absolute: &Path, relative: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    for name in read_dir(absolute)? {
+        let child = relative.join(&name);
+        let path = absolute.join(&name);
+        if is_real_dir(&path)? {
+            out.push(child.clone());
+            walk_dirs(&path, &child, out)?;
+        }
+    }
+    Ok(())
+}
+
 /// True when `path` is `root` or lives under it — the question behind every
 /// "is this ours to touch?" decision. `starts_with` alone would say the same,
 /// but the disjunct is spelled out so a reader need not know that.
@@ -221,6 +237,28 @@ mod tests {
         assert!(!target.is_symlink());
         assert_eq!(std::fs::read(&target).unwrap(), b"mine\n");
         assert_eq!(std::fs::read(&referent).unwrap(), b"secret\n");
+    }
+
+    #[test]
+    fn walk_dirs_records_real_directories_and_skips_links() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().join("asset");
+        std::fs::create_dir_all(root.join("references")).unwrap();
+        std::fs::create_dir_all(root.join("scripts/deep")).unwrap();
+        std::fs::create_dir_all(dir.path().join("outside")).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("outside"), root.join("linked")).unwrap();
+
+        let mut found = Vec::new();
+        walk_dirs(&root, Path::new(""), &mut found).unwrap();
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                PathBuf::from("references"),
+                PathBuf::from("scripts"),
+                PathBuf::from("scripts/deep"),
+            ]
+        );
     }
 
     #[test]

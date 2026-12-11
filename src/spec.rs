@@ -2,10 +2,11 @@
 //!
 //! `assets/spec.json` is the single source of truth for the registry's
 //! categories: one entry per category, its shape (`kind`, `extension`,
-//! `entryFile`) and its section schema. It lives with the assets, travels
-//! with `--assets`, and is embedded from `assets/` so a built binary carries
-//! its registry's declaration too. This module reads that one file; nothing
-//! else in the crate restates a value from it.
+//! `entryFile`), its section schema, the `dirs` a directory asset's files
+//! live under, and the frontmatter an emitted entry file carries. It lives
+//! with the assets, travels with `--assets`, and is embedded from `assets/`
+//! so a built binary carries its registry's declaration too. This module
+//! reads that one file; nothing else in the crate restates a value from it.
 //!
 //! The package's other declaration — the defaults — is [`crate::defaults`],
 //! from `defaults.json`.
@@ -29,6 +30,16 @@ pub struct Heading {
     pub required: bool,
 }
 
+/// One declared subdirectory of a `dir` category: its path relative to the
+/// asset root, and whether every asset of the category must carry it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DirDecl {
+    pub path: String,
+    #[serde(default)]
+    pub required: bool,
+}
+
 /// Which shape a category's assets have. Declared, never inferred.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -37,8 +48,10 @@ pub enum AssetKind {
     Dir,
 }
 
-/// One category's declaration: the shape its assets have and the `##`
-/// sections their entry files may carry.
+/// One category's declaration: the shape its assets have, the `##`
+/// sections their entry files may carry, the subdirectories a directory
+/// asset's files may live under, and the frontmatter an emitted entry file
+/// carries.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct AssetSpec {
@@ -51,7 +64,16 @@ pub struct AssetSpec {
     /// `dir`, forbidden for `file`.
     #[serde(default)]
     pub entry_file: Option<String>,
+    /// Declared subdirectories of a `dir` category's assets: the whitelist
+    /// every artifact must live under. `None` keeps artifacts free-form.
+    /// Forbidden for `file`.
+    #[serde(default)]
+    pub dirs: Option<Vec<DirDecl>>,
     pub headings: Vec<Heading>,
+    /// The frontmatter fields an emitted entry file of this category
+    /// carries. Absent means the category declares none.
+    #[serde(default)]
+    pub frontmatter: Option<Vec<Heading>>,
 }
 
 /// Every category's declaration, keyed by category name, as `assets/spec.json`
@@ -85,7 +107,8 @@ impl AssetSpecs {
     }
 
     /// Every way a declaration is inconsistent with itself: a shape that
-    /// cannot name its source, or an empty schema. Empty when it is sound.
+    /// cannot name its source, an empty schema, or a `dirs`/`frontmatter`
+    /// list that could never be satisfied. Empty when it is sound.
     fn check(&self, label: &str) -> Result<(), String> {
         for (category, spec) in &self.0 {
             match spec.kind {
@@ -104,6 +127,11 @@ impl AssetSpecs {
                     if spec.entry_file.is_some() {
                         return Err(format!(
                             "{label}: {category}: a file category has no `entryFile`"
+                        ));
+                    }
+                    if spec.dirs.is_some() {
+                        return Err(format!(
+                            "{label}: {category}: a file category has no `dirs`"
                         ));
                     }
                 }
@@ -136,9 +164,56 @@ impl AssetSpecs {
                     "{label}: {category}: the first section must be required"
                 ));
             }
+            check_names(label, category, "headings", &spec.headings)?;
+            if let Some(dirs) = &spec.dirs {
+                let mut seen: Vec<&str> = Vec::new();
+                for dir in dirs {
+                    let path = dir.path.as_str();
+                    if path.is_empty()
+                        || path.starts_with('/')
+                        || path.ends_with('/')
+                        || path
+                            .split('/')
+                            .any(|s| s.is_empty() || s == "." || s == "..")
+                        || path.contains('\\')
+                    {
+                        return Err(format!(
+                            "{label}: {category}: `dirs` paths are relative directory paths, got {path:?}"
+                        ));
+                    }
+                    if seen.contains(&path) {
+                        return Err(format!(
+                            "{label}: {category}: duplicate `dirs` path {path:?}"
+                        ));
+                    }
+                    seen.push(path);
+                }
+            }
+            if let Some(frontmatter) = &spec.frontmatter {
+                check_names(label, category, "frontmatter", frontmatter)?;
+            }
         }
         Ok(())
     }
+}
+
+/// Every `frontmatter`/`headings` entry is a named, unique field: an empty
+/// name or a repeat could never be satisfied by an asset.
+fn check_names(label: &str, category: &str, what: &str, entries: &[Heading]) -> Result<(), String> {
+    let mut seen: Vec<&str> = Vec::new();
+    for entry in entries {
+        if entry.name.is_empty() {
+            return Err(format!("{label}: {category}: empty {what} name"));
+        }
+        if seen.contains(&entry.name.as_str()) {
+            return Err(format!(
+                "{label}: {category}: duplicate {what} name {:?}",
+                entry.name
+            ));
+        }
+        seen.push(entry.name.as_str());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -216,6 +291,121 @@ mod tests {
                 "{category}: the first section must be required"
             );
         }
+    }
+
+    fn dir_declaration(extra: &str) -> String {
+        format!(
+            r#"{{ "skills": {{ "kind": "dir", "entryFile": "SKILL.md", {extra}
+                 "headings": [ {{ "name": "Description", "required": true }} ] }} }}"#
+        )
+    }
+
+    #[test]
+    fn a_file_category_has_no_dirs() {
+        let message = AssetSpecs::parse(
+            &declaration("file", r#""extension": "md", "dirs": [ { "path": "x" } ],"#),
+            "test",
+        )
+        .unwrap_err();
+        assert!(message.contains("has no `dirs`"), "{message}");
+    }
+
+    #[test]
+    fn dirs_paths_are_relative_directory_paths() {
+        for bad in ["", "/abs", "trailing/", "a//b", "a/../b", "./a", "a\\b"] {
+            let declaration = serde_json::json!({
+                "skills": {
+                    "kind": "dir",
+                    "entryFile": "SKILL.md",
+                    "dirs": [{ "path": bad }],
+                    "headings": [{ "name": "Description", "required": true }]
+                }
+            });
+            let message = AssetSpecs::parse(&declaration.to_string(), "test").unwrap_err();
+            assert!(
+                message.contains("relative directory paths"),
+                "{bad:?}: {message}"
+            );
+        }
+    }
+
+    #[test]
+    fn duplicate_dirs_paths_are_rejected() {
+        let message = AssetSpecs::parse(
+            &dir_declaration(r#""dirs": [ { "path": "a" }, { "path": "a" } ],"#),
+            "test",
+        )
+        .unwrap_err();
+        assert!(message.contains("duplicate `dirs` path"), "{message}");
+    }
+
+    #[test]
+    fn a_dirs_path_may_carry_declared_subdirectories() {
+        let specs = AssetSpecs::parse(
+            &dir_declaration(r#""dirs": [ { "path": "references/old", "required": true } ],"#),
+            "test",
+        )
+        .unwrap();
+        let dirs = specs.get("skills").unwrap().dirs.as_ref().unwrap();
+        assert_eq!(dirs.len(), 1);
+        assert_eq!(dirs[0].path, "references/old");
+        assert!(dirs[0].required);
+    }
+
+    #[test]
+    fn a_dirs_entry_defaults_to_not_required() {
+        let specs = AssetSpecs::parse(
+            &dir_declaration(r#""dirs": [ { "path": "scripts" } ],"#),
+            "test",
+        )
+        .unwrap();
+        let dirs = specs.get("skills").unwrap().dirs.as_ref().unwrap();
+        assert!(!dirs[0].required);
+    }
+
+    #[test]
+    fn duplicate_frontmatter_names_are_rejected() {
+        let message = AssetSpecs::parse(
+            &declaration(
+                "file",
+                r#""extension": "md",
+                   "frontmatter": [ { "name": "a" }, { "name": "a" } ],"#,
+            ),
+            "test",
+        )
+        .unwrap_err();
+        assert!(message.contains("duplicate frontmatter name"), "{message}");
+    }
+
+    #[test]
+    fn an_empty_frontmatter_name_is_rejected() {
+        let message = AssetSpecs::parse(
+            &declaration(
+                "file",
+                r#""extension": "md", "frontmatter": [ { "name": "" } ],"#,
+            ),
+            "test",
+        )
+        .unwrap_err();
+        assert!(message.contains("empty frontmatter name"), "{message}");
+    }
+
+    #[test]
+    fn the_embedded_declaration_carries_dirs_and_frontmatter() {
+        let specs = AssetSpecs::embedded().unwrap();
+        let skills = specs.get("skills").unwrap();
+        let dirs = skills.dirs.as_ref().expect("skills declares dirs");
+        assert!(dirs.iter().any(|d| d.path == "references"));
+        let frontmatter = skills
+            .frontmatter
+            .as_ref()
+            .expect("skills declares frontmatter");
+        assert!(
+            frontmatter
+                .iter()
+                .any(|f| f.name == "description" && f.required)
+        );
+        assert!(specs.get("rules").unwrap().dirs.is_none());
     }
 
     #[test]

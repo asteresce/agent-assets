@@ -202,9 +202,26 @@ line already says what is wrong.
 
 ### Frontmatter
 
-`injections.frontmatter` *replaces* any frontmatter the source carries. The
-category map and the per-import map are combined with the per-import key
-winning, then emitted as YAML with sorted keys.
+An entry file's frontmatter is assembled in layers:
+
+1. the asset's own fields — authored when the asset was added to the
+   registry, which is what makes an import work with nothing but its
+   `import` key;
+2. the engine's default fill: `name` from the asset's emitted name, when
+   the category's declaration includes it;
+3. `injections.frontmatter`, category then per-import, winning per key.
+
+The assembled map is emitted as YAML with sorted keys, so the bytes do not
+depend on key order in the config. Every field the declaration marks
+required must be present in the assembled result; one that is not is an
+asset problem — it names the asset and gates the run before anything is
+written — not something the config has to supply. `defaultFrontmatter:
+false`, per category or per import, opts the whole layer out: no carried
+fields, no fill, no enforcement, the escape hatch for plain-`AGENTS.md`
+targets. Values in `injections.frontmatter` may carry `{@name}`,
+`{@filename}` and `{@category}` macros (`\` escapes a character); no clock,
+random or environment macro exists, so emitted bytes stay a function of the
+pinned inputs.
 
 ### JSON injections
 
@@ -261,13 +278,18 @@ root that nobody owns — yours, and never touched.
 Before anything is written, every project command checks the config and
 refuses with **every reason it is at fault**, all at once: an import that does
 not resolve, two imports fighting over one output path, an injection aimed at
-a file an asset owns, and an injection target that is unreadable or not JSON.
-A config with four mistakes says all four, not one per run.
+a file an asset owns, an injection target that is unreadable or not JSON, an
+entry file whose frontmatter block does not parse, and a rendered entry file
+missing a required frontmatter field. The two frontmatter refusals name the
+asset, because the render itself would be ill-defined without it. A config
+with four mistakes says all four, not one per run.
 
-`validate` runs that check and also reports registry problems — a category
+`validate` runs that check and also reports registry conformance — a category
 the registry's [`spec.json`](assets/spec.json) does not declare, an asset in
-the wrong shape for its category, or `##` sections that depart from the
-schema the category declares. It prints one problem per line, exits 1 if it
+the wrong shape for its category, `##` sections that depart from the schema
+the category declares, a required frontmatter field the source never
+carried, a file outside the declared `dirs`, an undeclared directory, or a
+missing `required` directory. It prints one problem per line, exits 1 if it
 found any, and modifies nothing.
 
 ```
@@ -275,9 +297,12 @@ $ agent-assets validate
 rules/broken: missing required section 'Guidelines'
 ```
 
-Registry problems are never a gate. A malformed asset still syncs: it is a
+Registry conformance is never a gate. A malformed asset still syncs: it is a
 quality problem in the registry, not in this project's config. `validate` is
-how you find out about it.
+how you find out about it — with the one exception the pre-flight already
+owns: an entry file's frontmatter is the one part of an asset the render
+cannot do without, so a block that does not parse, or a required field with
+no value, blocks the run and names the asset.
 
 ### `list` and `show`
 
@@ -299,23 +324,30 @@ its shape and the sections its assets carry.
 | `skills/` | `assets/skills/<name>/` (entry file + artifacts) | a directory |
 | `agents/` | `assets/agents/<name>.md` | one Markdown file |
 
-Sources are provider-neutral: no frontmatter, no agent-specific framing. All
-frontmatter comes from the consumer's config. Each category declares its
-shape — `kind: "file"` with an `extension`, or `kind: "dir"` with an
-`entryFile` — and in a directory asset that entry file receives frontmatter;
-every other file is an artifact and is copied verbatim. The same declaration
-fixes the sections the category's assets carry.
+Sources are provider-neutral apart from the standard's own frontmatter: an
+asset carries the `description` its declaration requires from the moment it
+is added — the firewall that makes an import work with only its `import`
+key — and the engine fills `name` from the emitted name. No agent names and
+no references to where files land: that is the consumer's to inject. Each
+category declares its shape — `kind: "file"` with an `extension`, or
+`kind: "dir"` with an `entryFile` — and in a directory asset that entry file
+receives the assembled frontmatter; every other file is an artifact, copied
+verbatim, and must live under one of the category's declared `dirs`. A
+declared directory may also be `required`, and the requirement is that it
+exists: an empty one satisfies it, a same-named file does not. The same
+declaration fixes the sections the category's assets carry.
 
 This registry is compiled into the binary, so `list` and `show` work with
 nothing on disk. `--assets` reads the same layout from a directory instead,
 which is how a consumer brings their own — and that directory must carry its
 own `spec.json`.
 
-Adding an asset is a file or a directory in the registry; `agent-assets list`
-sees it and nothing else has to change. Adding a category is a new directory
-in the registry plus an entry in its `spec.json` and the matching config key:
-the declaration, not the layout, decides what shape the category's assets
-have.
+Adding an asset is a file or a directory in the registry, with the
+frontmatter its declaration requires authored at the same moment;
+`agent-assets list` sees it and nothing else has to change. Adding a
+category is a new directory in the registry plus an entry in its `spec.json`
+and the matching config key: the declaration, not the layout, decides what
+shape the category's assets have.
 
 ## Pinning and updates
 
@@ -349,6 +381,10 @@ three steps:
 A tag that is not the version in `Cargo.toml` fails the release build rather
 than shipping a mismatched binary. So the rule is short: **`Cargo.toml` →
 commit → tag `vX.Y.Z`**.
+
+The engine contract — config schema, CLI, manifest shape — is the stable
+surface a release promises; registry declarations follow their standards and
+may change in any release, with the notes saying what a consumer must edit.
 
 ## Documentation
 

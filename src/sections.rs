@@ -5,11 +5,16 @@
 //! module — registry conformance, `list`'s summary — so the rule has one
 //! implementation rather than one per call site.
 //!
+//! A source's leading frontmatter is dropped first: it is the asset's own
+//! data, not content, and the firewall checks it separately (see
+//! [`crate::conform`]).
+//!
 //! The schema for a category is an ordered list of `{name, required}` entries
 //! from the registry's `spec.json`. An asset conforms when its `##` sections
 //! are a subsequence of that list, in that order, with every required entry
 //! present.
 
+use crate::frontmatter;
 use crate::spec::Heading;
 
 #[derive(Debug, PartialEq)]
@@ -140,16 +145,12 @@ pub fn problems(text: &str, schema: &[Heading]) -> Vec<String> {
         .filter(|h| h.required)
         .map(|h| h.name.as_str())
         .collect();
-    let (preamble, sections, h1s) = parse_sections(text);
+    let (preamble, sections, h1s) = parse_sections(frontmatter::strip(text));
     let names: Vec<&str> = sections.iter().map(|(n, _)| n.as_str()).collect();
     let mut found = Vec::new();
 
     if !preamble.trim().is_empty() {
-        found.push(
-            "content before the first `##` section \
-             (frontmatter and titles are injected by consumers)"
-                .to_string(),
-        );
+        found.push("content before the first `##` section".to_string());
     }
     for line in &h1s {
         found.push(format!("h1 title '{line}' (assets carry no title)"));
@@ -198,13 +199,15 @@ pub fn problems(text: &str, schema: &[Heading]) -> Vec<String> {
 
 /// The first non-blank line of the first `##` section: the summary `list`
 /// shows. Assets carry no preamble and their first section is required, so
-/// this is defined for a conforming asset. Code fences are skipped — a fence
-/// marker is not prose, and an example's headings are not headings.
+/// this is defined for a conforming asset. Frontmatter is dropped first and
+/// code fences are skipped — neither is prose, and an example's headings are
+/// not headings.
 pub fn summary(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(bytes);
-    let lines: Vec<&str> = text.lines().collect();
+    let body = frontmatter::strip(&text);
+    let lines: Vec<&str> = body.lines().collect();
     let mut in_section = false;
-    for (index, kind) in scan(&text).into_iter().enumerate() {
+    for (index, kind) in scan(body).into_iter().enumerate() {
         match kind {
             LineKind::H2(_) => in_section = true,
             LineKind::Fence => continue,

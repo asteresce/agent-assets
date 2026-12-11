@@ -3,10 +3,12 @@
 //! Entries come from either the directory laid out as `<root>/<category>/`
 //! or the table compiled into the binary, and come in two shapes: a single
 //! Markdown file (`<name>.<extension>`) or a directory (`<name>/`) whose
-//! entry file carries the sections and whose other files are free-form
-//! artifacts. Which shape a category has — and what its entry file is called
-//! — is declared in the registry's own `spec.json`, so adding a category is
-//! one more declaration there rather than a rule in this crate.
+//! entry file carries the frontmatter and the sections and whose other
+//! files are artifacts under the category's declared `dirs`. Which shape a
+//! category has — what its entry file is called, which directories its
+//! files may live under — is declared in the registry's own `spec.json`, so
+//! adding a category is one more declaration there rather than a rule in
+//! this crate.
 //!
 //! Loading reads the bytes eagerly, so an asset is a pure value afterwards:
 //! rendering, `show` and `list` all work off it without touching a filesystem.
@@ -27,16 +29,23 @@ pub struct FileAsset {
     pub bytes: Vec<u8>,
 }
 
-/// A directory asset: an entry file plus free-form artifacts, emitted as a
+/// A directory asset: an entry file plus artifacts, emitted as a
 /// directory.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirAsset {
     /// Entry file, relative to the asset root. This is the one that receives
-    /// injected frontmatter.
+    /// the assembled frontmatter.
     pub entry: PathBuf,
     /// Every file in the asset, relative to the asset root, sorted, including
     /// `entry`, with its bytes.
     pub files: Vec<(PathBuf, Vec<u8>)>,
+    /// Every real directory under the asset root, relative to it, sorted —
+    /// empty ones included. Directories carry no bytes, so they are never
+    /// emitted; conformance reads them, because a declaration's `required`
+    /// directory asks whether it exists, not whether it holds a file. An
+    /// embedded registry has only its files to derive them from, so an empty
+    /// directory exists only when the registry is read from a directory.
+    pub dirs: Vec<PathBuf>,
 }
 
 impl DirAsset {
@@ -417,7 +426,10 @@ impl Registry {
                     let absolute = dir_path.join(&relative);
                     files.push((relative, read_bytes(&absolute)?));
                 }
-                Ok(Asset::Dir(DirAsset { entry, files }))
+                let mut dirs = Vec::new();
+                files::walk_dirs(&dir_path, Path::new(""), &mut dirs)?;
+                dirs.sort();
+                Ok(Asset::Dir(DirAsset { entry, files, dirs }))
             }
         }
     }
@@ -460,7 +472,11 @@ impl Registry {
                         entry.display()
                     ));
                 }
-                Ok(Asset::Dir(DirAsset { entry, files }))
+                Ok(Asset::Dir(DirAsset {
+                    entry,
+                    dirs: dirs_of_files(&files),
+                    files,
+                }))
             }
         }
     }
@@ -504,6 +520,22 @@ fn names_of(root: &Path, specs: &AssetSpecs) -> Result<Vec<(String, String)>, St
 
 fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
     std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+}
+
+/// The directories a file list implies: every ancestor of every path, with
+/// no duplicates. The table compiled into the binary holds files only, so
+/// an embedded asset's directories are derived — an empty directory cannot
+/// be embedded, and none exists in the shipped registry.
+fn dirs_of_files(files: &[(PathBuf, Vec<u8>)]) -> Vec<PathBuf> {
+    let mut dirs: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
+    for (relative, _) in files {
+        let mut dir = relative.parent();
+        while let Some(path) = dir.filter(|path| !path.as_os_str().is_empty()) {
+            dirs.insert(path.to_path_buf());
+            dir = path.parent();
+        }
+    }
+    dirs.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -561,7 +593,7 @@ mod tests {
         let (dir, registry) = registry();
         let skill = dir.path().join("assets/skills/tdd");
         write(&skill.join("SKILL.md"), "## Description\n");
-        write(&skill.join("checklist.md"), "- a\n");
+        write(&skill.join("references/checklist.md"), "- a\n");
         write(&skill.join("nested/notes.md"), "notes\n");
 
         match registry.load("skills", "tdd").unwrap() {
@@ -572,19 +604,43 @@ mod tests {
                     rels(&asset),
                     vec![
                         PathBuf::from("SKILL.md"),
-                        PathBuf::from("checklist.md"),
                         PathBuf::from("nested/notes.md"),
+                        PathBuf::from("references/checklist.md"),
                     ]
                 );
                 assert_eq!(
                     asset.artifacts().map(|(rel, _)| rel).collect::<Vec<_>>(),
-                    vec![Path::new("checklist.md"), Path::new("nested/notes.md")]
+                    vec![
+                        Path::new("nested/notes.md"),
+                        Path::new("references/checklist.md")
+                    ]
                 );
                 assert_eq!(
-                    asset.file(Path::new("checklist.md")),
+                    asset.file(Path::new("references/checklist.md")),
                     Some(b"- a\n".as_slice())
                 );
             }
+            other => panic!("expected a directory asset, got {other:?}"),
+        }
+    }
+
+    /// Directory presence is retained, empty directories included, and a
+    /// symlink is not a directory: the walk never reads through one.
+    #[test]
+    fn a_directory_asset_records_its_directories_including_empty_ones() {
+        let (dir, registry) = registry();
+        let skill = dir.path().join("assets/skills/tdd");
+        write(&skill.join("SKILL.md"), "## Description\n");
+        write(&skill.join("references/checklist.md"), "- a\n");
+        fs::create_dir_all(skill.join("scripts")).unwrap(); // empty
+        write(&dir.path().join("outside"), "");
+        let _ = std::os::unix::fs::symlink(dir.path().join("outside"), skill.join("linked"));
+
+        match registry.load("skills", "tdd").unwrap() {
+            Asset::Dir(asset) => assert_eq!(
+                asset.dirs,
+                vec![PathBuf::from("references"), PathBuf::from("scripts")]
+            ),
             other => panic!("expected a directory asset, got {other:?}"),
         }
     }
@@ -760,7 +816,10 @@ mod tests {
                 assert_eq!(asset.entry, PathBuf::from(entry));
                 assert_eq!(
                     rels(&asset),
-                    vec![PathBuf::from("SKILL.md"), PathBuf::from("checklist.md")]
+                    vec![
+                        PathBuf::from("SKILL.md"),
+                        PathBuf::from("references/checklist.md")
+                    ]
                 );
                 assert!(
                     sections::summary(asset.file(&asset.entry).unwrap_or(&[])).starts_with("Test")
