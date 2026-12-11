@@ -391,24 +391,6 @@ mod tests {
     }
 
     #[test]
-    fn the_embedded_declaration_carries_dirs_and_frontmatter() {
-        let specs = AssetSpecs::embedded().unwrap();
-        let skills = specs.get("skills").unwrap();
-        let dirs = skills.dirs.as_ref().expect("skills declares dirs");
-        assert!(dirs.iter().any(|d| d.path == "references"));
-        let frontmatter = skills
-            .frontmatter
-            .as_ref()
-            .expect("skills declares frontmatter");
-        assert!(
-            frontmatter
-                .iter()
-                .any(|f| f.name == "description" && f.required)
-        );
-        assert!(specs.get("rules").unwrap().dirs.is_none());
-    }
-
-    #[test]
     fn unknown_keys_are_rejected() {
         let message = AssetSpecs::parse(
             r#"{

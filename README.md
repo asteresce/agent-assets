@@ -332,7 +332,8 @@ no references to where files land: that is the consumer's to inject. Each
 category declares its shape — `kind: "file"` with an `extension`, or
 `kind: "dir"` with an `entryFile` — and in a directory asset that entry file
 receives the assembled frontmatter; every other file is an artifact, copied
-verbatim, and must live under one of the category's declared `dirs`. A
+verbatim, and must live under one of the category's declared `dirs` when it
+declares them — a category without `dirs` keeps artifacts free-form. A
 declared directory may also be `required`, and the requirement is that it
 exists: an empty one satisfies it, a same-named file does not. The same
 declaration fixes the sections the category's assets carry.

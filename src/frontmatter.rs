@@ -24,6 +24,14 @@ use serde_json::Value;
 
 const OPEN: &str = "---\n";
 
+/// How deeply frontmatter may nest before the parser refuses it. Real
+/// frontmatter is a few levels deep; recursion without a limit would let a
+/// pathological block take the process down instead of naming the problem.
+const MAX_DEPTH: usize = 64;
+
+/// The refusal a too-deeply-nested block earns.
+const TOO_DEEP: &str = "frontmatter nests more deeply than the engine will parse";
+
 /// Drop a leading `---` … `---` frontmatter block.
 ///
 /// A block with no closing delimiter is not frontmatter and is passed
@@ -142,7 +150,7 @@ fn parse(block: &str) -> Result<BTreeMap<String, Value>, String> {
             line.indent
         }
     };
-    let map = parser.mapping(indent)?;
+    let map = parser.mapping(indent, 0)?;
     if let Some(left) = parser.lines.get(parser.at) {
         return Err(parser.error(left.number, "inconsistent indentation".to_string()));
     }
@@ -164,18 +172,25 @@ impl Parser {
         self.lines.get(self.at)
     }
 
-    /// A block mapping whose entries sit at `indent`. Stops at the first
-    /// line that is not one of its entries: a shallower line belongs to
-    /// the caller, a deeper one is a refusal — a plain value never
-    /// continues onto the next line here.
-    fn mapping(&mut self, indent: usize) -> Result<BTreeMap<String, Value>, String> {
+    /// A block mapping whose entries sit at `indent`, nested `depth` levels
+    /// below the block. Stops at the first line that is not one of its
+    /// entries: a shallower line belongs to the caller, a deeper one is a
+    /// refusal — a plain value never continues onto the next line here.
+    fn mapping(&mut self, indent: usize, depth: usize) -> Result<BTreeMap<String, Value>, String> {
+        if depth > MAX_DEPTH {
+            let number = self.lines[self.at].number;
+            return Err(self.error(number, TOO_DEEP.to_string()));
+        }
         let mut map = BTreeMap::new();
         while let Some(line) = self.peek() {
             if line.indent < indent {
                 break;
             }
             if line.indent > indent {
-                return Err(self.error(line.number, "unexpected indentation".to_string()));
+                return Err(self.error(
+                    line.number,
+                    format!("unexpected indentation: {:?}", excerpt(&line.text)),
+                ));
             }
             if is_item(&line.text) {
                 return Err(self.error(
@@ -191,7 +206,7 @@ impl Parser {
                 return Err(self.error(number, format!("no `:` in {:?}", line.text)));
             };
             self.at += 1;
-            let value = self.value_after(&rest, number, indent)?;
+            let value = self.value_after(&rest, number, indent, depth)?;
             let reported = key.clone();
             if map.insert(key, value).is_some() {
                 return Err(self.error(number, format!("duplicate key {reported:?}")));
@@ -203,39 +218,46 @@ impl Parser {
     /// The value of a `key:` whose line carries nothing after the colon: a
     /// block on the deeper lines below, a sequence at the key's own indent,
     /// or nothing — an empty value is YAML's null.
-    fn value_below(&mut self, indent: usize) -> Result<Value, String> {
+    fn value_below(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
         match self.peek() {
             None => Ok(Value::Null),
-            Some(next) if next.indent > indent => self.block(next.indent),
+            Some(next) if next.indent > indent => self.block(next.indent, depth + 1),
             Some(next) if next.indent == indent && is_item(&next.text) => {
-                Ok(Value::Array(self.sequence(indent)?))
+                Ok(Value::Array(self.sequence(indent, depth + 1)?))
             }
             Some(_) => Ok(Value::Null),
         }
     }
 
     /// The value that begins at the next line, which sits deeper than the
-    /// construct that owns it: a mapping or a sequence.
-    fn block(&mut self, indent: usize) -> Result<Value, String> {
+    /// construct that owns it: a mapping or a sequence, one level down.
+    fn block(&mut self, indent: usize, depth: usize) -> Result<Value, String> {
         if self.peek().is_some_and(|line| is_item(&line.text)) {
-            Ok(Value::Array(self.sequence(indent)?))
+            Ok(Value::Array(self.sequence(indent, depth)?))
         } else {
-            let map = self.mapping(indent)?;
+            let map = self.mapping(indent, depth)?;
             Ok(Value::Object(map.into_iter().collect()))
         }
     }
 
-    /// A block sequence whose items sit at `indent`, each opening with
-    /// `- `. An item's value may share its line (`- key: value`, `- - x`)
-    /// or sit on the lines below it.
-    fn sequence(&mut self, indent: usize) -> Result<Vec<Value>, String> {
+    /// A block sequence whose items sit at `indent`, nested `depth` levels
+    /// below the block. Each opens with `- `; an item's value may share its
+    /// line (`- key: value`, `- - x`, `- {…}`) or sit on the lines below.
+    fn sequence(&mut self, indent: usize, depth: usize) -> Result<Vec<Value>, String> {
+        if depth > MAX_DEPTH {
+            let number = self.lines[self.at].number;
+            return Err(self.error(number, TOO_DEEP.to_string()));
+        }
         let mut items = Vec::new();
         while let Some(line) = self.peek() {
             if line.indent < indent || !is_item(&line.text) {
                 break;
             }
             if line.indent > indent {
-                return Err(self.error(line.number, "unexpected indentation".to_string()));
+                return Err(self.error(
+                    line.number,
+                    format!("unexpected indentation: {:?}", excerpt(&line.text)),
+                ));
             }
             let number = line.number;
             let after = line.text[1..].to_string();
@@ -245,13 +267,20 @@ impl Parser {
                 // A bare `-`: its value, if any, is the block below it.
                 self.at += 1;
                 let item = match self.peek() {
-                    Some(next) if next.indent > indent => self.block(next.indent)?,
+                    Some(next) if next.indent > indent => self.block(next.indent, depth + 1)?,
                     _ => Value::Null,
                 };
                 items.push(item);
                 continue;
             }
             let column = indent + 1 + skip;
+            if text.starts_with('{') || text.starts_with('[') {
+                // A flow collection is the whole item, not a mapping entry
+                // that happens to open with a brace.
+                self.at += 1;
+                items.push(self.value(&text, number, depth)?);
+                continue;
+            }
             let is_entry = match entry(&text) {
                 Ok(found) => found.is_some(),
                 Err(detail) => return Err(self.error(number, detail)),
@@ -264,7 +293,7 @@ impl Parser {
                     indent: column,
                     text,
                 };
-                let map = self.mapping(column)?;
+                let map = self.mapping(column, depth + 1)?;
                 items.push(Value::Object(map.into_iter().collect()));
             } else if is_item(&text) {
                 self.lines[self.at] = Line {
@@ -272,10 +301,10 @@ impl Parser {
                     indent: column,
                     text,
                 };
-                items.push(Value::Array(self.sequence(column)?));
+                items.push(Value::Array(self.sequence(column, depth + 1)?));
             } else {
                 self.at += 1;
-                items.push(self.value(&text, number)?);
+                items.push(self.value(&text, number, depth)?);
             }
         }
         Ok(items)
@@ -283,22 +312,28 @@ impl Parser {
 
     /// The value written after `key:` on the same line: a scalar or a flow
     /// collection, and nothing else may follow it.
-    fn value_after(&mut self, rest: &str, number: usize, indent: usize) -> Result<Value, String> {
+    fn value_after(
+        &mut self,
+        rest: &str,
+        number: usize,
+        indent: usize,
+        depth: usize,
+    ) -> Result<Value, String> {
         let rest = rest.trim();
         if rest.is_empty() {
-            self.value_below(indent)
+            self.value_below(indent, depth)
         } else if is_item(rest) {
             Err(self.error(
                 number,
                 "a sequence may not start on its key's line — put it on the next one".to_string(),
             ))
         } else {
-            self.value(rest, number)
+            self.value(rest, number, depth)
         }
     }
 
     /// One scalar or flow value occupying all of `text`.
-    fn value(&self, text: &str, number: usize) -> Result<Value, String> {
+    fn value(&self, text: &str, number: usize, depth: usize) -> Result<Value, String> {
         let fail = |detail: String| self.error(number, detail);
         if let Some(what) = unsupported(text) {
             return Err(fail(what));
@@ -310,7 +345,7 @@ impl Parser {
             b'"' => double_quoted(text)
                 .map_err(fail)
                 .map(|(value, rest)| (Value::String(value), rest))?,
-            b'{' | b'[' => flow_collection(text).map_err(fail)?,
+            b'{' | b'[' => flow_collection(text, depth).map_err(fail)?,
             _ => return plain_value(text).map_err(fail),
         };
         if !rest.trim_start().is_empty() {
@@ -364,7 +399,7 @@ fn entry(text: &str) -> Result<Option<(String, String)>, String> {
 }
 
 /// The YAML constructs the value model has no counterpart for, refused by
-/// name rather than half-read.
+/// name — and with the offending text named beside it.
 fn unsupported(text: &str) -> Option<String> {
     let what = match text.chars().next()? {
         '&' => "an anchor",
@@ -374,13 +409,26 @@ fn unsupported(text: &str) -> Option<String> {
         '|' | '>' => "a block scalar",
         _ => return None,
     };
-    Some(format!("{what} is not supported in frontmatter"))
+    Some(format!(
+        "{what} is not supported in frontmatter: {:?}",
+        excerpt(text)
+    ))
+}
+
+/// The first few characters of an offending value, so an error names its
+/// input without dumping a whole pathological line into the message.
+fn excerpt(text: &str) -> String {
+    let mut out: String = text.chars().take(32).collect();
+    if out.chars().count() < text.chars().count() {
+        out.push('…');
+    }
+    out
 }
 
 /// One plain scalar, occupying the rest of its line. The type rules are the
 /// YAML 1.2 core set the emitter writes back.
 fn plain_value(text: &str) -> Result<Value, String> {
-    if text.contains(" #") {
+    if text.starts_with('#') || text.contains(" #") {
         return Err("comments are not supported in frontmatter".to_string());
     }
     if text.contains(": ") {
@@ -482,9 +530,13 @@ fn double_quoted(text: &str) -> Result<(String, &str), String> {
 }
 
 /// One flow collection — `{…}` or `[…]` — from the start of `text`, on a
-/// single line: its value and the text after the closing delimiter. A
-/// collection that does not close is refused.
-fn flow_collection(text: &str) -> Result<(Value, &str), String> {
+/// single line, nested `depth` levels down: its value and the text after
+/// the closing delimiter. A collection that does not close is refused, and
+/// so is one nested past [`MAX_DEPTH`].
+fn flow_collection(text: &str, depth: usize) -> Result<(Value, &str), String> {
+    if depth > MAX_DEPTH {
+        return Err(TOO_DEEP.to_string());
+    }
     let (close, mapping) = match text.as_bytes()[0] {
         b'{' => ('}', true),
         b'[' => (']', false),
@@ -495,7 +547,7 @@ fn flow_collection(text: &str) -> Result<(Value, &str), String> {
     let mut items = Vec::new();
     loop {
         if rest.is_empty() {
-            return Err("unterminated flow collection".to_string());
+            return Err(format!("unterminated flow collection: {:?}", excerpt(text)));
         }
         if let Some(after) = rest.strip_prefix(close) {
             let value = if mapping {
@@ -511,13 +563,13 @@ fn flow_collection(text: &str) -> Result<(Value, &str), String> {
             let Some(after_colon) = after_key.strip_prefix(':') else {
                 return Err(format!("a flow entry needs `key: value`, got {rest:?}"));
             };
-            let (value, after_value) = flow_value(after_colon.trim_start())?;
+            let (value, after_value) = flow_value(after_colon.trim_start(), depth + 1)?;
             if entries.insert(key, value).is_some() {
                 return Err("duplicate key in a flow collection".to_string());
             }
             rest = after_value.trim_start();
         } else {
-            let (value, after_value) = flow_value(rest)?;
+            let (value, after_value) = flow_value(rest, depth + 1)?;
             items.push(value);
             rest = after_value.trim_start();
         }
@@ -545,9 +597,11 @@ fn flow_key(text: &str) -> Result<(String, &str), String> {
     }
 }
 
-/// One value inside a flow collection: a nested collection, a quoted or
-/// plain scalar, or nothing at all when a delimiter comes first.
-fn flow_value(text: &str) -> Result<(Value, &str), String> {
+/// One value inside a flow collection, nested `depth` levels down: a nested
+/// collection, a quoted or plain scalar, or nothing at all when a
+/// delimiter comes first. A plain scalar meets the same rules as one in
+/// block position, comments included.
+fn flow_value(text: &str, depth: usize) -> Result<(Value, &str), String> {
     let text = text.trim_start();
     if let Some(what) = unsupported(text) {
         return Err(what);
@@ -559,7 +613,7 @@ fn flow_value(text: &str) -> Result<(Value, &str), String> {
         return Ok((Value::Null, text));
     }
     match text.as_bytes()[0] {
-        b'{' | b'[' => flow_collection(text),
+        b'{' | b'[' => flow_collection(text, depth + 1),
         b'\'' => single_quoted(text).map(|(value, rest)| (Value::String(value), rest)),
         b'"' => double_quoted(text).map(|(value, rest)| (Value::String(value), rest)),
         _ => {
@@ -568,12 +622,8 @@ fn flow_value(text: &str) -> Result<(Value, &str), String> {
             if raw.is_empty() {
                 return Err("a value is missing in the flow collection".to_string());
             }
-            if raw.contains(": ") {
-                return Err(format!(
-                    "a plain value may not contain ': ' — quote it: {raw:?}"
-                ));
-            }
-            Ok((plain(raw), &text[end..]))
+            let value = plain_value(raw)?;
+            Ok((value, &text[end..]))
         }
     }
 }
@@ -744,6 +794,12 @@ mod tests {
     }
 
     #[test]
+    fn a_flow_collection_may_be_a_whole_sequence_item() {
+        let (map, _) = split("---\nlist:\n  - {a: 1}\n  - [x, y]\n---\n").unwrap();
+        assert_eq!(map.get("list"), Some(&json!([{"a": 1}, ["x", "y"]])));
+    }
+
+    #[test]
     fn sequences_nest_inside_items() {
         let (map, _) = split("---\nmatrix:\n  - - 1\n    - 2\n---\n").unwrap();
         assert_eq!(map.get("matrix"), Some(&json!([[1, 2]])));
@@ -829,24 +885,56 @@ mod tests {
 
     #[test]
     fn unsupported_values_are_refused_by_name() {
-        for (text, needle) in [
-            ("a: &anchor x", "an anchor"),
-            ("a: *alias", "an alias"),
-            ("a: !!str x", "a tag"),
-            ("a: |\n  text", "a block scalar"),
-            ("a: >\n  text", "a block scalar"),
+        for (text, needle, offending) in [
+            ("a: &anchor x", "an anchor", "&anchor x"),
+            ("a: *alias", "an alias", "*alias"),
+            ("a: !!str x", "a tag", "!!str x"),
+            ("a: |", "a block scalar", "|"),
+            ("a: >", "a block scalar", ">"),
         ] {
             let message = split(&format!("---\n{text}\n---\n")).unwrap_err();
             assert!(message.contains(needle), "{text}: {message}");
+            // The offending text is named beside the construct.
+            assert!(message.contains(offending), "{text}: {message}");
         }
     }
 
     #[test]
     fn comments_are_refused_wherever_they_appear() {
-        for text in ["# a comment", "a: 1 # trailing", "a: b #c"] {
+        for text in [
+            "# a comment",
+            "a: 1 # trailing",
+            "a: b #c",
+            "a: # the value is a comment",
+            "a: [x # comment]",
+            "a: {k: v # comment}",
+        ] {
             let message = split(&format!("---\n{text}\n---\n")).unwrap_err();
             assert!(message.contains("comment"), "{text}: {message}");
         }
+    }
+
+    /// Nesting past the limit is a named refusal, not a crash: a
+    /// pathological block cannot take the process down.
+    #[test]
+    fn pathologically_deep_nesting_is_refused_not_crashed() {
+        let deep_flow = format!(
+            "---\na: {}{}\n---\n",
+            "[".repeat(MAX_DEPTH * 2),
+            "]".repeat(MAX_DEPTH * 2)
+        );
+        let message = split(&deep_flow).unwrap_err();
+        assert!(message.contains(TOO_DEEP), "{message}");
+        assert!(message.contains("line 1"), "{message}");
+
+        let mut deep_block = String::from("---\na:\n");
+        for level in 0..MAX_DEPTH * 2 {
+            deep_block.push_str(&"  ".repeat(level + 1));
+            deep_block.push_str("k:\n");
+        }
+        deep_block.push_str("---\n");
+        let message = split(&deep_block).unwrap_err();
+        assert!(message.contains(TOO_DEEP), "{message}");
     }
 
     #[test]
