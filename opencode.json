@@ -1,41 +1,63 @@
 {
   "$schema": "https://opencode.ai/config.json",
-
-  "model": "xiaomi-token-plan-sgp/mimo-v2.6-pro",
-  "small_model": "xiaomi-token-plan-sgp/mimo-v2.6-flash",
-
-  "agent": {
-    "plan": {
-      "mode": "primary",
-      "temperature": 0.1,
-      "permission": {
-        "edit": "deny",
-        "bash": {
-          "*": "deny",
-          "git status*": "allow",
-          "git diff*": "allow",
-          "git log*": "allow"
-        }
-      }
+  "instructions": [".opencode/rules/**/*.md"],
+  "model": "opencode-go/glm-5.3",
+  "default_agent": "build",
+  "permissions": [
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "git status *", "effect": "allow" },
+    { "action": "shell", "resource": "git diff *", "effect": "allow" },
+    { "action": "shell", "resource": "git log *", "effect": "allow" },
+    { "action": "shell", "resource": "git show *", "effect": "allow" },
+    { "action": "shell", "resource": "git add *", "effect": "allow" },
+    { "action": "shell", "resource": "git rev-parse *", "effect": "allow" },
+    { "action": "shell", "resource": "git ls-files *", "effect": "allow" },
+    { "action": "shell", "resource": "git tag -l *", "effect": "allow" },
+    { "action": "shell", "resource": "git tag --list *", "effect": "allow" },
+    { "action": "shell", "resource": "git branch --list *", "effect": "allow" },
+    {
+      "action": "shell",
+      "resource": "git branch --show-current",
+      "effect": "allow"
     },
-
+    { "action": "shell", "resource": "git remote -v", "effect": "allow" },
+    {
+      "action": "shell",
+      "resource": "git remote get-url *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "git symbolic-ref --quiet --short HEAD",
+      "effect": "allow"
+    },
+    { "action": "shell", "resource": "git push *", "effect": "deny" },
+    { "action": "shell", "resource": "git -C * push *", "effect": "deny" },
+    { "action": "shell", "resource": "git p *", "effect": "deny" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "deny" },
+    { "action": "shell", "resource": "sudo *", "effect": "deny" }
+  ],
+  "agents": {
     "build": {
-      "mode": "primary",
-      "model": "xiaomi-token-plan-sgp/mimo-v2.6-flash",
-      "temperature": 0.1,
-      "permission": {
-        "edit": "allow",
-        "bash": {
-          "*": "ask",
-          "git status*": "allow",
-          "git diff*": "allow",
-          "git log*": "allow",
-          "git add*": "allow",
-          "git commit*": "ask",
-          "git push*": "deny",
-          "rm -rf*": "deny"
-        }
-      }
+      "description": "Primary implementation agent for everyday full-stack development.",
+      "model": "opencode-go/glm-5.3",
+      "mode": "primary"
+    },
+    "plan": {
+      "description": "Architecture, complex reasoning, implementation planning and difficult debugging.",
+      "model": "opencode-go/step-5",
+      "mode": "primary"
+    },
+    "review": {
+      "description": "Independent code review and architectural second opinions.",
+      "model": "opencode-go/kimi-k3.1-pro",
+      "mode": "subagent",
+      "permissions": [{ "action": "edit", "resource": "*", "effect": "deny" }]
+    },
+    "quick": {
+      "description": "Fast, lightweight implementation, tests and boilerplate.",
+      "model": "opencode-go/glm-5.3-flash",
+      "mode": "subagent"
     }
   }
 }
