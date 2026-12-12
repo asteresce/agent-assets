@@ -135,7 +135,8 @@ top to bottom (see
    layer, winning on collision.
 
 The result is rendered as YAML with sorted keys (so the emitted bytes do not
-depend on key order in the config):
+depend on key order in the config); a sequence of mappings opens each
+item's first key on the dash line, the rest aligned under it:
 
 ```markdown
 ---

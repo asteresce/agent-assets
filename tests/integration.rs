@@ -514,6 +514,34 @@ fn frontmatter_values_are_quoted_when_they_need_it() {
     );
 }
 
+/// A list of mappings in `injections.frontmatter` — permission rules are
+/// the shape this exists for — renders with each item's first key on the
+/// dash line, and those bytes round-trip through `check`.
+#[test]
+fn list_valued_frontmatter_puts_the_first_key_on_the_dash_line() {
+    let world = World::fixture();
+    let mut config = base_config();
+    config["agents"]["injections"] = json!({
+        "frontmatter": {
+            "permissions": [
+                {"action": "edit", "resource": "*", "effect": "deny"},
+                {"action": "shell", "resource": "git status *", "effect": "allow"}
+            ]
+        }
+    });
+    world.write_config(&config);
+    world.sync().ok();
+    assert_eq!(
+        world.read_project(".opencode/agents/build.md"),
+        format!(
+            "---\ndescription: Builder.\nname: build\npermissions:\n  - action: edit\n    effect: deny\n    resource: '*'\n  - action: shell\n    effect: allow\n    resource: git status *\n---\n\n{BUILD_BODY}"
+        )
+    );
+    // The emitter's own form parses back to the same values, so the tree
+    // checks clean against the manifest the sync left behind.
+    world.check().ok().stdout_is("");
+}
+
 /// The standard's own shape — Agent Skills `metadata` is a nested mapping —
 /// conforms, renders in the emitter's block style, and the emitted bytes
 /// round-trip through a clean `check`.

@@ -213,7 +213,9 @@ An entry file's frontmatter is assembled in layers:
 3. `injections.frontmatter`, category then per-import, winning per key.
 
 The assembled map is emitted as YAML with sorted keys, so the bytes do not
-depend on key order in the config. Every field the declaration marks
+depend on key order in the config; a sequence of mappings opens each item's
+first key on the dash line (`- key: value`, the rest aligned under it), the
+style formatters normalize to. Every field the declaration marks
 required must be present in the assembled result; one that is not is an
 asset problem — it names the asset and gates the run before anything is
 written — not something the config has to supply. `defaultFrontmatter:

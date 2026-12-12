@@ -10,6 +10,10 @@
 //!   * objects and arrays are block style, one entry per line;
 //!   * object keys are sorted recursively, so output does not depend on the
 //!     input's key order;
+//!   * a sequence of mappings opens each item's first key inline on the
+//!     dash line (`- key: value`, the rest aligned under it) — the form
+//!     every formatter normalizes to, so emitted files do not read as
+//!     awaiting formatting;
 //!   * empty objects and arrays are inline (`{}`, `[]`), where block style
 //!     would mean something else;
 //!   * strings are plain when that is unambiguous, single-quoted when YAML
@@ -67,22 +71,24 @@ fn emit_entries<'a>(
 /// colon, or an array dash. A non-empty collection opens a block beneath
 /// the lead; anything else lands on the lead's own line.
 fn emit(lead: &str, value: &Value, indent: usize, out: &mut String) {
-    let pad = " ".repeat(indent);
+    out.push_str(&" ".repeat(indent));
+    emit_leaded(lead, value, indent, out);
+}
+
+/// [`emit`] after the lead's indent was already written.
+fn emit_leaded(lead: &str, value: &Value, indent: usize, out: &mut String) {
     match value {
         Value::Object(map) if !map.is_empty() => {
-            out.push_str(&pad);
             out.push_str(lead);
             out.push('\n');
             emit_entries(sorted(map).into_iter(), indent + INDENT, out);
         }
         Value::Array(items) if !items.is_empty() => {
-            out.push_str(&pad);
             out.push_str(lead);
             out.push('\n');
             emit_array(items, indent + INDENT, out);
         }
         other => {
-            out.push_str(&pad);
             out.push_str(lead);
             out.push(' ');
             out.push_str(&scalar(other));
@@ -97,7 +103,26 @@ fn emit_entry(key: &str, value: &Value, indent: usize, out: &mut String) {
 
 fn emit_array(items: &[Value], indent: usize, out: &mut String) {
     for item in items {
-        emit("-", item, indent, out);
+        match item {
+            // A mapping opens its first key inline on the dash line, the
+            // rest aligned under it; anything else keeps the plain dash
+            // lead and opens its own block beneath it.
+            Value::Object(map) if !map.is_empty() => {
+                let mut entries = sorted(map).into_iter();
+                if let Some((first, first_value)) = entries.next() {
+                    out.push_str(&" ".repeat(indent));
+                    out.push_str("- ");
+                    emit_leaded(
+                        &format!("{}:", string_scalar(first)),
+                        first_value,
+                        indent + INDENT,
+                        out,
+                    );
+                    emit_entries(entries, indent + INDENT, out);
+                }
+            }
+            _ => emit("-", item, indent, out),
+        }
     }
 }
 
@@ -332,9 +357,42 @@ mod tests {
     }
 
     #[test]
-    fn an_array_of_objects_puts_the_object_on_its_own_block() {
+    fn an_array_of_objects_puts_the_first_key_on_the_dash_line() {
         let value = json!({"items": [{"a": 1, "b": 2}]});
-        assert_eq!(emit(value), "items:\n  -\n    a: 1\n    b: 2\n");
+        assert_eq!(emit(value), "items:\n  - a: 1\n    b: 2\n");
+    }
+
+    /// The shape a consumer's permission rules arrive in: several keys,
+    /// several items, a value that needs quoting.
+    #[test]
+    fn a_sequence_of_mappings_is_the_form_formatters_normalize_to() {
+        let value = json!({
+            "permissions": [
+                {"action": "edit", "effect": "deny", "resource": "*"},
+                {"action": "shell", "effect": "allow", "resource": "git status *"}
+            ]
+        });
+        assert_eq!(
+            emit(value),
+            concat!(
+                "permissions:\n",
+                "  - action: edit\n",
+                "    effect: deny\n",
+                "    resource: '*'\n",
+                "  - action: shell\n",
+                "    effect: allow\n",
+                "    resource: git status *\n",
+            )
+        );
+    }
+
+    #[test]
+    fn a_nested_collection_under_the_first_key_goes_deeper() {
+        let value = json!({"items": [{"a": {"x": 1, "z": 2}, "b": 3}]});
+        assert_eq!(
+            emit(value),
+            "items:\n  - a:\n      x: 1\n      z: 2\n    b: 3\n"
+        );
     }
 
     #[test]
@@ -351,7 +409,7 @@ mod tests {
         });
         assert_eq!(
             emit(value),
-            "a:\n  list:\n    - true\n    - null\nz:\n  -\n    k:\n      w: 1\n      x: 2\n  - plain\n"
+            "a:\n  list:\n    - true\n    - null\nz:\n  - k:\n      w: 1\n      x: 2\n  - plain\n"
         );
     }
 
