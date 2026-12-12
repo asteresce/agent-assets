@@ -20,6 +20,7 @@ use crate::merge;
 use crate::registry::{AssetKind, Registry};
 use crate::render::{self, Rendered};
 use crate::report::{Origin, Status};
+use crate::spec::Heading;
 use crate::template;
 
 // --------------------------------------------------------------- outputs
@@ -363,12 +364,25 @@ pub(crate) fn resolve(
             };
             let origin_name = import.name.to_string();
 
-            // The default frontmatter layer: the asset's authored fields as
-            // the base, `name` filled from the emitted name, required fields
-            // enforced. `defaultFrontmatter: false` at either level opts the
-            // whole layer out; the consumer's injections still apply.
-            let default_layer = category.default_frontmatter && import.default_frontmatter;
             let spec = registry.specs().get(category_name.as_str());
+            let filename = match kind {
+                AssetKind::File => format!("{name}.md"),
+                AssetKind::Dir => spec
+                    .and_then(|spec| spec.entry_file.clone())
+                    .unwrap_or_default(),
+            };
+            let facts = template::Facts {
+                name,
+                filename: &filename,
+                category: category_name.as_str(),
+            };
+
+            // The default frontmatter layer: the asset's authored fields as
+            // the base, every field the declaration gives a `value` filled
+            // by the engine, required fields enforced.
+            // `defaultFrontmatter: false` at either level opts the whole
+            // layer out; the consumer's injections still apply.
+            let default_layer = category.default_frontmatter && import.default_frontmatter;
             let mut frontmatter = BTreeMap::new();
             if default_layer {
                 let text = match std::str::from_utf8(asset.entry_bytes()) {
@@ -385,27 +399,13 @@ pub(crate) fn resolve(
                         continue;
                     }
                 }
-                let declares_name = spec.is_some_and(|spec| {
-                    spec.frontmatter
-                        .as_ref()
-                        .is_some_and(|fields| fields.iter().any(|f| f.name == "name"))
-                });
-                if declares_name {
-                    frontmatter.insert("name".to_string(), Value::String(name.to_string()));
+                if let Some(fields) = spec.and_then(|spec| spec.frontmatter.as_ref()) {
+                    if let Err(e) = fill_declared(&mut frontmatter, fields, &facts) {
+                        errors.push(format!("{category_name}/{origin_name}: {e}"));
+                        continue;
+                    }
                 }
             }
-
-            let filename = match kind {
-                AssetKind::File => format!("{name}.md"),
-                AssetKind::Dir => spec
-                    .and_then(|spec| spec.entry_file.clone())
-                    .unwrap_or_default(),
-            };
-            let facts = template::Facts {
-                name,
-                filename: &filename,
-                category: category_name.as_str(),
-            };
             if let Err(e) = merge_frontmatter(&mut frontmatter, &category.injections, &facts) {
                 errors.push(format!("{category_name}/{origin_name}: {e}"));
                 continue;
@@ -462,6 +462,24 @@ pub(crate) fn resolve(
         return Err(errors);
     }
     Ok(resolved)
+}
+
+/// The fields the category's declaration gives a `value`: each is
+/// macro-expanded against the import and set over the authored base. The
+/// consumer's injections, applied later, still win on collision.
+fn fill_declared(
+    frontmatter: &mut BTreeMap<String, Value>,
+    fields: &[Heading],
+    facts: &template::Facts<'_>,
+) -> Result<(), String> {
+    for field in fields {
+        let Some(raw) = field.value.as_deref() else {
+            continue;
+        };
+        let expanded = template::expand(raw, facts)?;
+        frontmatter.insert(field.name.clone(), Value::String(expanded));
+    }
+    Ok(())
 }
 
 /// One import's injections over the assembled frontmatter: every value

@@ -10,7 +10,8 @@ artifacts it needs, referenced in a config by its directory name.
 The sections a skill's entry file may carry are declared in
 [`spec.json`](../spec.json) under `skills.headings`; the entry file's name is
 `skills.entryFile`. Its frontmatter is declared under `skills.frontmatter`:
-the asset authors `description` when it is added, the engine fills `name`.
+the asset authors the fields it declares without a `value` when it is
+added; a field with one is the engine's to fill.
 Artifacts live under the `skills.dirs` whitelist.
 
 Sources, by tier, as of 2026-11-30:

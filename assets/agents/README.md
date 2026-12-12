@@ -8,8 +8,9 @@ Each agent is a Markdown file, referenced in a config by its name without the
 
 The sections an agent prompt may carry are declared in
 [`spec.json`](../spec.json) under `agents.headings`, and its frontmatter
-under `agents.frontmatter`: the asset authors `description` when it is
-added; the engine fills `name`.
+under `agents.frontmatter`: the asset authors the fields it declares
+without a `value` when it is added; a field with one is the engine's to
+fill.
 
 Sources, by tier, as of 2026-11-30:
 

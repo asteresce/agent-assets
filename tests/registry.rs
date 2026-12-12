@@ -247,6 +247,7 @@ fn schema(entries: &[(&str, bool)]) -> Vec<Heading> {
         .map(|(name, required)| Heading {
             name: (*name).to_string(),
             required: *required,
+            value: None,
         })
         .collect()
 }

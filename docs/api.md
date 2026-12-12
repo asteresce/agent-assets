@@ -86,7 +86,10 @@ Either a string (shorthand for `{ "name": "<string>" }`) or an object:
 The registry carries its own [`spec.json`](../assets/spec.json): one entry
 per category, declaring `kind`, the section schema its assets follow, the
 `dirs` a directory asset's files may live under, and the frontmatter an
-emitted entry file carries. For each import the engine looks up the
+emitted entry file carries. A frontmatter entry may also declare the
+`value` the engine fills that field with — macros allowed; a field with
+one is the engine's to supply, and a source never has to carry it. For
+each import the engine looks up the
 category's declaration, then the source it names in `--assets` (or the
 registry compiled into the binary):
 
@@ -125,8 +128,9 @@ top to bottom (see
 
 1. the asset's own fields, authored when the asset was added to the
    registry;
-2. the engine's fill of `name` from the asset's emitted name, when the
-   category's declaration includes `name`;
+2. the fields the category's `frontmatter` declaration gives a `value`,
+   macro-expanded against the import — the shipped declarations fill
+   `name` from `{@name}` — winning over the authored base;
 3. the category's `injections.frontmatter`, then the import's — this key's
    layer, winning on collision.
 
@@ -156,7 +160,7 @@ Every field the category's `frontmatter` declaration marks `required` must
 be present in the assembled result. A missing one is an asset problem: it
 names the asset, `validate` reports it, and it gates `sync`'s pre-flight —
 the config never has to supply it. `defaultFrontmatter: false` (category or
-import) opts the whole layer out: no carried fields, no `name` fill, no
+import) opts the whole layer out: no carried fields, no declared fills, no
 enforcement — only whatever explicit `injections.frontmatter` remains. The
 escape hatch for plain-`AGENTS.md` targets.
 

@@ -33,8 +33,8 @@ pub fn problems(category: &str, name: &str, asset: &Asset, spec: &AssetSpec) -> 
 }
 
 /// The declaration's required frontmatter fields, present in the entry
-/// file's source. `name` is exempt: the engine fills it from the asset's
-/// emitted name, so a source never has to carry it.
+/// file's source. A field the declaration gives a `value` is exempt: the
+/// engine fills it at emission, so a source never has to carry it.
 fn frontmatter_problems(category: &str, name: &str, text: &str, spec: &AssetSpec) -> Vec<String> {
     let Some(schema) = &spec.frontmatter else {
         return Vec::new();
@@ -44,7 +44,7 @@ fn frontmatter_problems(category: &str, name: &str, text: &str, spec: &AssetSpec
         Err(e) => return vec![format!("{category}/{name}: {e}")],
     };
     let mut found = Vec::new();
-    for field in schema.iter().filter(|f| f.required && f.name != "name") {
+    for field in schema.iter().filter(|f| f.required && f.value.is_none()) {
         if !authored.contains_key(&field.name) {
             found.push(format!(
                 "{category}/{name}: missing required frontmatter field '{}'",
@@ -128,7 +128,7 @@ mod tests {
             ],
             "headings": [{ "name": "Description", "required": true }],
             "frontmatter": [
-                { "name": "name", "required": true },
+                { "name": "name", "required": true, "value": "{@name}" },
                 { "name": "description", "required": true }
             ]
         }
@@ -349,9 +349,9 @@ mod tests {
     }
 
     #[test]
-    fn name_is_the_engines_to_fill() {
-        // `name` is required in the declaration but exempt here: emission
-        // fills it from the asset's emitted name.
+    fn a_declared_value_is_the_engines_to_fill() {
+        // `name` is required in the declaration but exempt here: the
+        // declaration gives it a `value`, and emission fills it from that.
         assert_eq!(
             problems_of(
                 DIR_SPEC,
@@ -365,6 +365,30 @@ mod tests {
                 REFS,
             ),
             Vec::<String>::new()
+        );
+    }
+
+    /// No field name is magical: only a declared `value` excuses a source
+    /// from a required field. A required `name` without one must be
+    /// authored like any other field.
+    #[test]
+    fn a_required_field_is_excused_only_by_a_declared_value() {
+        let spec = DIR_SPEC.replace(
+            r##""required": true, "value": "{@name}""##,
+            r##""required": true"##,
+        );
+        let found = problems_of(
+            &spec,
+            &[(
+                "SKILL.md",
+                "---\ndescription: D.\n---\n\n## Description\n\nD.\n",
+            )],
+            REFS,
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("skills/tdd: missing required frontmatter field 'name'"),
+            "{found:?}"
         );
     }
 

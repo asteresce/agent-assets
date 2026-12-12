@@ -28,6 +28,12 @@ pub struct Heading {
     pub name: String,
     #[serde(default)]
     pub required: bool,
+    /// The value the engine fills this frontmatter field with,
+    /// macro-expanded against the import being rendered. Declared only on
+    /// `frontmatter` entries: a field with one is the engine's to supply,
+    /// so the source never has to carry it. Forbidden on `headings`.
+    #[serde(default)]
+    pub value: Option<String>,
 }
 
 /// One declared subdirectory of a `dir` category: its path relative to the
@@ -165,6 +171,14 @@ impl AssetSpecs {
                 ));
             }
             check_names(label, category, "headings", &spec.headings)?;
+            for heading in &spec.headings {
+                if heading.value.is_some() {
+                    return Err(format!(
+                        "{label}: {category}: a heading declares no `value`, got {:?}",
+                        heading.name
+                    ));
+                }
+            }
             if let Some(dirs) = &spec.dirs {
                 let mut seen: Vec<&str> = Vec::new();
                 for dir in dirs {
@@ -191,6 +205,16 @@ impl AssetSpecs {
             }
             if let Some(frontmatter) = &spec.frontmatter {
                 check_names(label, category, "frontmatter", frontmatter)?;
+                for field in frontmatter {
+                    if let Some(raw) = &field.value {
+                        if let Err(e) = crate::template::parse(raw) {
+                            return Err(format!(
+                                "{label}: {category}: frontmatter field {:?} declares an invalid `value`: {e}",
+                                field.name
+                            ));
+                        }
+                    }
+                }
             }
         }
         Ok(())
@@ -388,6 +412,62 @@ mod tests {
         )
         .unwrap_err();
         assert!(message.contains("empty frontmatter name"), "{message}");
+    }
+
+    #[test]
+    fn a_frontmatter_field_may_declare_the_value_the_engine_fills() {
+        let specs = AssetSpecs::parse(
+            &declaration(
+                "file",
+                r#""extension": "md",
+                   "frontmatter": [ { "name": "name", "required": true, "value": "{@name}" } ],"#,
+            ),
+            "test",
+        )
+        .unwrap();
+        let field = specs.get("rules").unwrap().frontmatter.as_ref().unwrap()[0].clone();
+        assert_eq!(field.value.as_deref(), Some("{@name}"));
+    }
+
+    #[test]
+    fn a_heading_declares_no_value() {
+        let message = AssetSpecs::parse(
+            r#"{"rules": {
+                "kind": "file",
+                "extension": "md",
+                "headings": [{ "name": "Summary", "required": true, "value": "x" }]
+            }}"#,
+            "test",
+        )
+        .unwrap_err();
+        assert!(
+            message.contains("a heading declares no `value`"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_declared_value_must_be_a_valid_template() {
+        for bad in ["{@when}", "{@name", "oops\\"] {
+            // A backslash in the JSON text would escape the closing
+            // quote, so embed it doubled.
+            let embedded = bad.replace('\\', r"\\");
+            let message = AssetSpecs::parse(
+                &declaration(
+                    "file",
+                    &format!(
+                        r#""extension": "md",
+                            "frontmatter": [ {{ "name": "name", "value": "{embedded}" }} ],"#
+                    ),
+                ),
+                "test",
+            )
+            .unwrap_err();
+            assert!(
+                message.contains("declares an invalid `value`"),
+                "{bad:?}: {message}"
+            );
+        }
     }
 
     #[test]

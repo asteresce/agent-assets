@@ -55,9 +55,11 @@ of" date.
    standard's `description`, written when the asset is added, from the
    `Description` / `When to Use` sections as source material: what the asset
    does and when to use it, in one or two sentences. The engine supplies
-   `name` from the emitted name. Everything else stays provider-neutral: no
-   agent names, no references to where files land. That is the consumer's to
-   inject. Frontmatter is YAML: quote a value that carries `: `, starts
+   every field the declaration gives a `value` (`assets/spec.json`'s
+   frontmatter entries) — today that is `name`, from the emitted name.
+   Everything else stays provider-neutral: no agent names, no references
+   to where files land. That is the consumer's to inject. Frontmatter is
+   YAML: quote a value that carries `: `, starts
    with an indicator, or is a string that could be misread as a number or a
    boolean — nested mappings and sequences (Agent Skills `metadata` and
    friends) parse; anchors, aliases, tags, block scalars and comments are

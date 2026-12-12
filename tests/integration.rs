@@ -336,7 +336,7 @@ fn default_frontmatter_false_opts_the_whole_layer_out() {
     config["agents"]["defaultFrontmatter"] = json!(false);
     world.write_config(&config);
     world.sync().ok();
-    // No source fields carried, no `name` fill, no block at all: the
+    // No source fields carried, no declared fills, no block at all: the
     // escape hatch for plain targets.
     assert_eq!(world.read_project(&skill("tdd")), SKILL_BODY);
     assert_eq!(world.read_project(".opencode/agents/build.md"), BUILD_BODY);
@@ -397,6 +397,43 @@ fn an_import_with_only_its_import_key_emits_complete_frontmatter() {
     assert_eq!(
         world.read_project("a/build.md"),
         format!("{BUILD_FM}{BUILD_BODY}")
+    );
+}
+
+/// A frontmatter field the declaration gives a `value` is the engine's to
+/// fill: expanded against the import, set over the authored base, and the
+/// source never has to carry it. No field name is magical — only a
+/// declared `value` makes a field the engine's.
+#[test]
+fn a_declared_frontmatter_value_is_filled_from_the_import() {
+    let world = World::new();
+    world.write_asset(
+        "spec.json",
+        r#"{
+            "rules": {
+                "kind": "file",
+                "extension": "md",
+                "headings": [{ "name": "Summary", "required": true }],
+                "frontmatter": [
+                    { "name": "description", "required": true },
+                    { "name": "owner", "required": true, "value": "team-{@name}" }
+                ]
+            }
+        }"#,
+    );
+    world.write_asset(
+        "rules/security.md",
+        "---\ndescription: Keep secrets safe.\nowner: mine\n---\n\n## Summary\n\nKeep secrets safe.\n",
+    );
+    world.write_config(&json!({
+        "rules": {"root": "./r", "imports": [{"name": "security", "rename": "secrets"}]}
+    }));
+    world.sync().ok();
+    // The declared fill overrides the authored base; the consumer's
+    // injections would still win on collision.
+    assert_eq!(
+        world.read_project("r/secrets.md"),
+        "---\ndescription: Keep secrets safe.\nowner: team-secrets\n---\n\n## Summary\n\nKeep secrets safe.\n"
     );
 }
 

@@ -37,7 +37,7 @@
       { "name": "References" }
     ],
     "frontmatter": [
-      { "name": "name", "required": true },
+      { "name": "name", "required": true, "value": "{@name}" },
       { "name": "description", "required": true }
     ]
   },
@@ -55,7 +55,7 @@
       { "name": "References" }
     ],
     "frontmatter": [
-      { "name": "name", "required": true },
+      { "name": "name", "required": true, "value": "{@name}" },
       { "name": "description", "required": true }
     ]
   }

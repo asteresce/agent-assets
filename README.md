@@ -207,8 +207,9 @@ An entry file's frontmatter is assembled in layers:
 1. the asset's own fields — authored when the asset was added to the
    registry, which is what makes an import work with nothing but its
    `import` key;
-2. the engine's default fill: `name` from the asset's emitted name, when
-   the category's declaration includes it;
+2. the engine's declared fills: every frontmatter field whose declaration
+   carries a `value`, expanded as a macro against the import being
+   rendered, set over the authored base — no field name is magical;
 3. `injections.frontmatter`, category then per-import, winning per key.
 
 The assembled map is emitted as YAML with sorted keys, so the bytes do not
@@ -327,7 +328,8 @@ its shape and the sections its assets carry.
 Sources are provider-neutral apart from the standard's own frontmatter: an
 asset carries the `description` its declaration requires from the moment it
 is added — the firewall that makes an import work with only its `import`
-key — and the engine fills `name` from the emitted name. No agent names and
+key — and every frontmatter field the declaration gives a `value` is the
+engine's to fill, from that value, not the source's. No agent names and
 no references to where files land: that is the consumer's to inject. Each
 category declares its shape — `kind: "file"` with an `extension`, or
 `kind: "dir"` with an `entryFile` — and in a directory asset that entry file

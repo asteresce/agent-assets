@@ -32,7 +32,7 @@ pub const BUILD_BODY: &str = "## Role\n\nBuilder.\n";
 
 // The rendered forms under the base config: the source's own `description`
 // with the category and import injections on top (rules), and the source
-// fields with the engine's `name` fill (skills and agents).
+// fields with the engine's declared fills (skills and agents).
 pub const RULES_FM: &str =
     "---\ndescription: Keep secrets safe.\nowner: default\nteam: platform\n---\n\n";
 pub const STYLE_FM: &str =
