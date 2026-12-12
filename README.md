@@ -269,7 +269,6 @@ $ agent-assets status
 CLEAN .opencode/agents/build.md (from agents/build)
 CONFLICT .opencode/rules/security.md (from rules/security)
 ...
-4 imports · 3 clean · 1 conflict · 2 custom files
 ```
 
 An import counts once, as the worst of its files, so "clean" and "conflict"
