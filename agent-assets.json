@@ -4,7 +4,8 @@
     "imports": [
       "conventional-commits",
       "maintain-agents-md",
-      "maintain-readme-md"
+      "maintain-readme-md",
+      "keep-docs-current"
     ],
     "injections": {
       "json": [

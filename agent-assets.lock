@@ -9,6 +9,15 @@
     ]
   },
   {
+    "path": ".opencode/rules/keep-docs-current.md",
+    "files": [
+      {
+        "path": ".opencode/rules/keep-docs-current.md",
+        "hash": "sha256:7dce972298a43885eca5bd474e82c1a6637bf4afe87440e6eddb8bfe3d4d62da"
+      }
+    ]
+  },
+  {
     "path": ".opencode/rules/maintain-agents-md.md",
     "files": [
       {
