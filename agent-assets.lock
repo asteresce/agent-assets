@@ -34,5 +34,14 @@
         "hash": "sha256:beeb278c7b9bec5489387c5ff68940fc7b6d09177a2644b7fe12a66268272525"
       }
     ]
+  },
+  {
+    "path": ".opencode/skills/generate-agent-permissions",
+    "files": [
+      {
+        "path": ".opencode/skills/generate-agent-permissions/SKILL.md",
+        "hash": "sha256:299313d974ab89a2ddb0d5663e137344039b83c11860313c45b8f63735305c50"
+      }
+    ]
   }
 ]

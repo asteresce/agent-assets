@@ -17,5 +17,9 @@
         }
       ]
     }
+  },
+  "skills": {
+    "root": "./.opencode/skills",
+    "imports": ["generate-agent-permissions"]
   }
 }
