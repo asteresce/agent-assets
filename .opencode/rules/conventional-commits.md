@@ -4,7 +4,9 @@ description: Commit messages follow the Conventional Commits specification, for 
 
 ## Summary
 
-Commit messages follow the Conventional Commits specification.
+The specification fixes the header's shape and mandates the `feat` and `fix`
+types; the full type list, the description rules, and the exceptions below
+are this rule's own policies on top of it.
 
 ## Scope
 
@@ -14,35 +16,32 @@ before the agent was asked to help.
 
 ## Guidelines
 
-Write the header as `<type>[optional scope][optional !]: <description>`.
+The specification requires a header of the form
+`<type>[optional scope][optional !]: <description>`, and that a breaking
+change carry `!` plus a `BREAKING CHANGE:` footer describing what breaks
+and how to migrate.
 
-Types, and what each means here:
+On top of the specification, this rule fixes:
 
-- `feat` — new behaviour for whoever consumes the code.
-- `fix` — a defect in existing behaviour.
-- `docs` — documentation only.
-- `style` — formatting only; no behaviour change.
-- `refactor` — restructuring that changes no behaviour.
-- `perf` — a performance improvement.
-- `test` — adding or correcting tests.
-- `build` — build system or dependency changes.
-- `ci` — continuous-integration configuration.
-- `chore` — maintenance that fits nothing above.
-- `revert` — reverts a previous commit.
-
-Header rules:
-
-- `scope` is a noun naming the area touched (`parser`, `api`, `docs`). Omit it
-  when the change spans the repository.
-- Mark a breaking change with `!` before the colon — `feat(api)!: ...` — and
-  describe it in a `BREAKING CHANGE:` footer.
-- `description` is imperative mood, lowercase, no trailing period, and at most
-  72 characters.
-
-An optional body explains the motivation and contrasts it with the previous
-behaviour. Optional footers carry metadata: `Refs: #123`,
-`Co-authored-by: Name <email>`, and `BREAKING CHANGE: <what breaks and how to
-migrate>`.
+- the types and their reading:
+  - `feat` — new behaviour for whoever consumes the code.
+  - `fix` — a defect in existing behaviour.
+  - `docs` — documentation only.
+  - `style` — formatting only; no behaviour change.
+  - `refactor` — restructuring that changes no behaviour.
+  - `perf` — a performance improvement.
+  - `test` — adding or correcting tests.
+  - `build` — build system or dependency changes.
+  - `ci` — continuous-integration configuration.
+  - `chore` — maintenance that fits nothing above.
+  - `revert` — reverts a previous commit.
+- `scope` is a noun naming the area touched (`parser`, `api`, `docs`); omit
+  it when the change spans the repository.
+- `description` is imperative mood, lowercase, no trailing period, and at
+  most 72 characters.
+- an optional body explains the motivation and contrasts it with the
+  previous behaviour; optional footers carry metadata: `Refs: #123`,
+  `Co-authored-by: Name <email>`.
 
 ## Exceptions
 
@@ -73,10 +72,10 @@ Bad:
 
 ## Rationale
 
-Typed history makes commits machine-readable: changelogs generate themselves,
-semantic versions infer from the types (`feat` is a minor bump, `fix` a patch),
-and `git bisect` can skip commits that provably change nothing. A uniform
-subject line is also the cheapest possible review surface.
+Typed history makes commits machine-readable: changelogs generate
+themselves, semantic versions infer from the types, and `git bisect` can
+skip commits that provably change nothing. A uniform subject line is also
+the cheapest possible review surface.
 
 ## References
 

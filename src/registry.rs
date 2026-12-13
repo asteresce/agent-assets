@@ -814,13 +814,7 @@ mod tests {
                     .clone()
                     .unwrap();
                 assert_eq!(asset.entry, PathBuf::from(entry));
-                assert_eq!(
-                    rels(&asset),
-                    vec![
-                        PathBuf::from("SKILL.md"),
-                        PathBuf::from("references/checklist.md")
-                    ]
-                );
+                assert_eq!(rels(&asset), vec![PathBuf::from("SKILL.md")]);
                 assert!(
                     sections::summary(asset.file(&asset.entry).unwrap_or(&[])).starts_with("Test")
                 );

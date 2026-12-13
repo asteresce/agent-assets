@@ -69,6 +69,4 @@ documentation just quietly stops being true, and every later reader trusts it.
 Derivation moves the check outside the writer — the reader, or the next run,
 re-derives the fact instead of trusting recall. That is also the honest limit
 of this rule: it cannot promise perfect recall, so it asks for writing that
-does not need it. Invented output is the worst case, because plausible is
-exactly what a reader cannot tell from real; an honest ellipsis or a named
-uncertainty says what is missing.
+does not need it.

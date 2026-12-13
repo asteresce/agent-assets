@@ -38,13 +38,11 @@ Repeat until the behaviour is complete, one test at a time.
 
 ## Output
 
-A passing suite, the implementation, and a test that pins the behaviour so a
-later change cannot silently drop it.
+A passing suite, the implementation, and a test that pins the behaviour.
 
 ## Verification
 
-The full suite is green, and the new test fails when the change it covers is
-reverted — that is what proves the test is load-bearing.
+The full suite is green at the end of each cycle.
 
 ## Gotchas
 
@@ -63,10 +61,6 @@ Red: `parse("")` currently raises, so write `assert parse("") == []` and watch
 it fail. Green: return `[]` for empty input and nothing else. Refactor: the
 early return now resembles the guard in `parse_line`, so extract the shared
 check and run the suite.
-
-## Bundled Files
-
-`references/checklist.md` — the cycle and its stop conditions on one page.
 
 ## References
 

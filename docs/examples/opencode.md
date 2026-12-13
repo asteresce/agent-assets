@@ -66,8 +66,6 @@ load the rules.
   skills/
     tdd/
       SKILL.md
-      references/
-        checklist.md
   agents/
     code-reviewer.md
 opencode.json      # merged, not overwritten
@@ -90,8 +88,7 @@ Commit messages follow the Conventional Commits specification.
 ...
 ```
 
-`tdd/references/checklist.md` is a skill artifact: copied verbatim, no
-frontmatter. Only `tdd/SKILL.md`, the entry file, receives it — its
+`tdd/SKILL.md`, the entry file, receives the frontmatter: its
 `description` comes from the asset itself and its `name` is filled from the
 emitted directory, so the import needed nothing but its name.
 `opencode.json` is merged, so existing keys survive:

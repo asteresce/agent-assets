@@ -26,9 +26,9 @@ contributor or agent guidance — is those documents' own.
   destination keeps the detail.
 - Update the README in the same change that moves what it describes:
   user-facing behaviour, installation, configuration, a common workflow.
-- Derive factual claims from the authoritative sources — declarations,
-  configuration, actual command output — and verify a copy-pasteable
-  command or example against the current project before it ships.
+- Verify a copy-pasteable command or example against the current project
+  before it ships — an example the reader cannot run fails them the moment
+  they trust it.
 - Keep the document short enough to read and easy to move around in:
   descriptive headings, a link where a detour helps, nothing that exists
   only to fill a template.
@@ -71,21 +71,20 @@ Bad — each for one reason:
 
 - A README that opens with the repository's directory tree — an inventory,
   not an introduction.
-- `npm install` in a project whose manifests define `pnpm install` — an
-  unverified command that fails for the reader.
+- `npm install` in a project whose manifests define `pnpm install` — the
+  example fails the reader who pastes it.
 - A full CLI reference pasted in beside the generated docs that already
-  carry it — one of the two will drift.
+  carry it — link to them instead.
 - `## Sprint 14` — internal task history, stale the moment it is written.
 
 ## Rationale
 
 The README is the first — sometimes the only — document a human reads, so
 its examples must run and its claims must hold, or trust in the rest of the
-documentation falls with it. Linking rather than duplicating keeps that
-trust cheap to maintain: one authoritative page per fact, updated once, and
-an entry point that stays short enough to be read at all. This rule
-decides what the entry point itself says; how any documented fact stays
-true is the stating document's own duty.
+documentation falls with it. Linking rather than duplicating keeps the
+entry point short enough to be read at all. This rule decides what the
+entry point itself says; how any documented fact stays true is the stating
+document's own duty.
 
 ## References
 

@@ -40,7 +40,7 @@ in the same commit.
 ## Where to make changes
 
 - **An asset** — authoring rules live in [`assets/AGENTS.md`](assets/AGENTS.md):
-  shape, sections, frontmatter, self-containment.
+  shape, sections, frontmatter, concern ownership, self-containment.
 - **Engine behaviour** — `src/`, a Rust crate with a thin binary.
   [`src/lib.rs`](src/lib.rs) records the module reading order. New behaviour
   takes pure data in the config schema, implemented in `plan`/`apply`;
@@ -68,9 +68,9 @@ nix flake check                            # the package build, which runs cargo
 ```
 
 `cargo test` enforces structural registry conformance — shapes, sections,
-frontmatter, `dirs`. Sourcing tiers, provider neutrality and
-self-containment remain review rules; the category `README.md`s record the
-tiers. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) also
+frontmatter, `dirs`. Sourcing tiers, provider neutrality, self-containment
+and concern ownership remain review rules; the category `README.md`s record
+the tiers. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) also
 verifies the MSRV declared in `Cargo.toml` and runs `cargo-deny`
 ([`deny.toml`](deny.toml)) for licences, sources and advisories — checks a
 local run does not repeat.

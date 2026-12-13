@@ -4,7 +4,7 @@
     "files": [
       {
         "path": ".opencode/rules/conventional-commits.md",
-        "hash": "sha256:b46f495d6534d94afa4fe2a8612a1b83d930ca10bd416f587b44c5cf884c105e"
+        "hash": "sha256:fd819bd848b12458b7ae481a226d062bb75d07555c972ed00a981b488e99d22b"
       }
     ]
   },
@@ -13,7 +13,7 @@
     "files": [
       {
         "path": ".opencode/rules/keep-docs-current.md",
-        "hash": "sha256:7dce972298a43885eca5bd474e82c1a6637bf4afe87440e6eddb8bfe3d4d62da"
+        "hash": "sha256:29464a834ebfb6c4cf196ecf948a636d1e2908f09b6604a05a4b35b35f2a0659"
       }
     ]
   },
@@ -22,7 +22,7 @@
     "files": [
       {
         "path": ".opencode/rules/maintain-agents-md.md",
-        "hash": "sha256:34edc38cdbb1b01a35dbd93ee125aa62fa688a9c3b4aae783fff2d0447c29637"
+        "hash": "sha256:8ea6a38e5fb31ad955ac4b6d8171a31cb5cad20118549939360e3cb41db56106"
       }
     ]
   },
@@ -31,7 +31,7 @@
     "files": [
       {
         "path": ".opencode/rules/maintain-readme-md.md",
-        "hash": "sha256:2e4fc311fe1ccca982ef29f04744e79095db6807bed47a289fbc31e9dd95051d"
+        "hash": "sha256:beeb278c7b9bec5489387c5ff68940fc7b6d09177a2644b7fe12a66268272525"
       }
     ]
   }

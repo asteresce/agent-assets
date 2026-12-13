@@ -39,8 +39,8 @@ directory asset):
   exists, so an empty one satisfies it and a same-named file does not.
 
 `agent-assets validate` reports the same departures for one consumer's
-config. Sourcing tiers, provider neutrality and self-containment stay
-review rules: the suite cannot read taste.
+config. Sourcing tiers, provider neutrality, self-containment and concern
+ownership stay review rules: the suite cannot read taste.
 
 ## Frontmatter
 
@@ -57,11 +57,33 @@ or a boolean. Nested mappings and sequences (Agent Skills `metadata` and
 friends) parse; anchors, aliases, tags, block scalars and comments are
 refused by name.
 
-## Lean and self-contained
+## One concern per asset
 
-Keep the entry file lean: the required sections carry the decision, and
-detail that only matters sometimes goes to an artifact under the declared
-`dirs` — not into ever-longer prose.
+Each asset owns one narrowly defined concern, and each operative
+requirement — rule, check, prohibition, exception, rationale — has exactly
+one owning asset. Do not restate another asset's operative guidance in
+different words, and let no example or rationale reintroduce it.
+Self-contained means complete for the asset's declared concern, not
+comprehensive across adjacent ones: a neighbouring concern belongs to its
+owner, not to every asset that touches it. Disjoint scopes are expected,
+and contradictory policies between assets are allowed — a contradiction is
+not duplication, and must not be normalized away. Judge overlap at the
+level of substantive requirements, not shared words, headings, or generic
+reporting conventions.
+
+Keep assets lean and appropriate to their context cost: rules carry only
+continuously useful operative guidance; a skill's entry file carries
+discovery and procedure, with artifacts only for genuinely additional
+material; agents carry only the role, authority, method, constraints, and
+output shape needed for their perspective. The required sections carry the
+decision, and detail that only matters sometimes goes to an artifact under
+the declared `dirs` — not into ever-longer prose. Remove repetition and
+non-operative prose rather than inventing line or token budgets.
+
+One narrow exception: a standalone agent may state its own concrete
+authority boundary, such as being read-only or having no external side
+effects. The exception covers that boundary alone — not workflows,
+analysis methods, evidence standards, or entire constraint sections.
 
 Keep the asset self-contained: nothing in it may name, rely on, or defer to
 another asset of this registry. Where two assets would touch, each states

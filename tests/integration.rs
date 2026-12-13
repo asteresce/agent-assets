@@ -1262,7 +1262,7 @@ fn rendering_the_shipped_registry_is_pinned() {
             "path": ".opencode/rules/conventional-commits.md",
             "files": [{
                 "path": ".opencode/rules/conventional-commits.md",
-                "hash": "sha256:b46f495d6534d94afa4fe2a8612a1b83d930ca10bd416f587b44c5cf884c105e"
+                "hash": "sha256:fd819bd848b12458b7ae481a226d062bb75d07555c972ed00a981b488e99d22b"
             }]
         },
         {
@@ -1270,11 +1270,7 @@ fn rendering_the_shipped_registry_is_pinned() {
             "files": [
                 {
                     "path": ".opencode/skills/tdd/SKILL.md",
-                    "hash": "sha256:5ea45ab8815af957b313b521add0add5818a6df4bfc1cbbce855b9deb17b5133"
-                },
-                {
-                    "path": ".opencode/skills/tdd/references/checklist.md",
-                    "hash": "sha256:b388c3b1eed95d38a7d2720030e24a04761651eb70cb2d4d8866f6bc3e3f0e02"
+                    "hash": "sha256:e309c46989ffc1d97b235213234d32e2e7a6a5174b39271be54162bca58096cd"
                 }
             ]
         }

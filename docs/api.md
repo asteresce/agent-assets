@@ -226,8 +226,7 @@ every file rendered inside it:
   {
     "path": ".opencode/skills/tdd",
     "files": [
-      { "path": ".opencode/skills/tdd/SKILL.md", "hash": "sha256:…" },
-      { "path": ".opencode/skills/tdd/references/checklist.md", "hash": "sha256:…" }
+      { "path": ".opencode/skills/tdd/SKILL.md", "hash": "sha256:…" }
     ]
   }
 ]
