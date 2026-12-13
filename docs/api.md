@@ -288,7 +288,9 @@ cannot disagree. An asset nobody imports errors, because `sync` would write
 nothing. Output goes through `bat`, then `less`, then `cat` on a terminal,
 and straight out otherwise so `show` still composes with a pipe.
 
-`status` is `check` without the filter and always exits 0.
+`status` is `check` without the filter: every path, `CLEAN` included, then
+a tally. A completed report exits 0; a config or runtime error still fails,
+like any other command.
 
 `validate` reports every problem with the config and the registry at once,
 rather than the first one each command would hit: an import that does not
