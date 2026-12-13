@@ -89,6 +89,13 @@ of" date.
    Subheadings (`###` and below) are free. Fenced code blocks are opaque, so
    an example may contain headings of its own.
 
+5. Keep the asset self-contained: nothing in it may name, rely on, or
+   defer to another asset of this registry — a consumer imports any
+   subset, so every asset must stand alone and be whole alone. Where two
+   assets would touch, each states its own boundary instead of pointing
+   at the other; standards and other external sources are reference
+   material, not assets, and stay welcome in `References`.
+
 The category `README.md`s describe what a category is for and how its assets
 are referenced. The listing itself is `agent-assets list`'s job, so there is
 no catalog to keep in step.
