@@ -1,0 +1,20 @@
+{
+  "rules": {
+    "root": "./.opencode/rules",
+    "imports": [
+      "conventional-commits",
+      "maintain-agents-md",
+      "maintain-readme-md"
+    ],
+    "injections": {
+      "json": [
+        {
+          "file": "./.opencode/opencode.json",
+          "content": {
+            "instructions": [".opencode/rules/**/*.md"]
+          }
+        }
+      ]
+    }
+  }
+}

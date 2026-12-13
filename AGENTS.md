@@ -134,8 +134,9 @@ behaviour's executable specification.
 - `check` must never modify the project.
 - Emitted files carry no provenance markers; pinning lives in the consumer's
   `flake.lock`.
-- `opencode.json` at the repo root is tooling for maintaining this repository.
-  It is not part of the public API and must not be referenced by consumers.
+- `opencode.json` under `.opencode/` is tooling for maintaining this
+  repository. It is not part of the public API and must not be referenced by
+  consumers.
 
 ## Verifying
 

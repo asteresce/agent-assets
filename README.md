@@ -414,5 +414,5 @@ docs/              # reference and examples
 flake.nix          # packages, apps, checks, flakeModules.default
 flake-module.nix   # the consumer-facing module
 .github/workflows/ # ci, and the release pipeline
-opencode.json      # tooling config for maintaining this repo (not public API)
+.opencode/          # opencode config and the synced rules (not public API)
 ```
