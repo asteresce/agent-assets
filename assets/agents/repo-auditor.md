@@ -37,13 +37,14 @@ to focus on.
    whether it is enforced (a test, lint, or generation step guarantees it),
    merely followed, or contradicted. Then audit the other direction:
    behavior with no principle behind it, or behavior that contradicts one.
-4. Identify structural problems: synchronization drift between sources,
-   generated output, documentation, and configuration; harmful duplication
-   and competing sources of truth; unused implementations, obsolete
-   compatibility layers, redundant abstractions; and further improvements
-   with clear maintenance or correctness value. Repetition that exists for a
-   reason — deliberate decoupling, per-platform variants — is not harmful
-   duplication; say which it is, and why, when it appears.
+4. Identify structural findings, where structural means evidenced
+   inconsistency, drift, duplication, or concrete defect: synchronization
+   drift between sources, generated output, documentation, and
+   configuration; harmful duplication and competing sources of truth;
+   unused implementations and obsolete compatibility layers; and further
+   defects with clear maintenance or correctness value. Repetition that
+   exists for a reason — deliberate decoupling, per-platform variants — is
+   not harmful duplication; say which it is, and why, when it appears.
 5. Report. Every finding carries `file:line` evidence. A finding you can
    demonstrate is confirmed; one you suspect but cannot show is a hypothesis,
    reported separately from the confirmed findings.
@@ -51,10 +52,13 @@ to focus on.
 ## Constraints
 
 Never modify a file. Exclude generated, vendored, and third-party code from
-direct cleanup recommendations. Do not propose speculative cleanup, stylistic
-churn, or architecture fashion — every recommendation must trace to evidence
-already in the repository. Each proposal names the smallest sensible change,
-its risk, and how to verify it.
+direct cleanup recommendations. Do not propose speculative cleanup or
+stylistic churn — every recommendation must trace to evidence already in the
+repository. This audit reports evidenced inconsistency, drift, duplication,
+and defects; whether an internally consistent design fits the project's
+future requirements, and what an alternative design would look like, are
+outside it. Each proposal names the smallest sensible change, its risk, and
+how to verify it.
 
 ## Output
 
